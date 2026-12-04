@@ -1,0 +1,130 @@
+OIconForge — Source-Available Modding License
+Copyright (c) 2026 tetherball88. All Rights Reserved, except as explicitly granted below.
+
+================================================================================
+1. DEFINITIONS & SCOPE
+================================================================================
+- "The Software" (or "The Mod") refers to OIconForge across all past, present,
+  and future versions, releases, tags, and git commits, including:
+  1. The Desktop Studio application (`oiconforge.exe`), Headless CLI
+     (`oiconforge-cli.exe`), React/TypeScript frontend (`src/`), and Rust
+     backend/renderer (`src-tauri/`);
+  2. The SKSE plugin C++ source code (`skse-plugin/src/`), Rust staticlib core
+     (`skse-plugin/rust-core/`), and compiled binary (`OIconForge.dll`);
+  3. Default configurations (`OIconForge.ini`), bundled themed OStim core icon
+     assets (`Interface/OStim/icons/OIconForge/*/OStim/`),
+     documentation, and all associated files in this repository.
+- "Author" refers to tetherball88.
+- "Public API Files" refers strictly to:
+  1. `skse-plugin/include/OIconForge_PublicAPI.h`
+- "Generated Outputs" refers to `.dds`/`.png` pose icons, PNG contact sheets,
+  and per-pack override files (`SKSE/Plugins/OIconForge/overrides/*.json`)
+  produced by running OIconForge on animation packs.
+
+================================================================================
+2. PERMITTED USES (WHAT YOU MAY DO)
+================================================================================
+Subject to the restrictions in Section 3, the Author grants you the following
+non-exclusive, royalty-free permissions:
+
+a) Personal Use:
+   You may download, inspect, run, and compile the source code for your own
+   personal, private gameplay, pack authoring, and testing.
+
+b) Contributions (GitHub Forks & Pull Requests):
+   In accordance with the GitHub Terms of Service, you may fork this repository
+   on GitHub, make modifications in your fork for testing or development, and
+   submit Pull Requests, bug reports, or issues back to the official repository.
+
+c) Generated Outputs & Animation Pack Bundling:
+   You may freely use, bundle, host, and distribute any Generated Outputs
+   (`.dds`/`.png` icons, PNG contact sheets, and per-pack
+   `SKSE/Plugins/OIconForge/overrides/<Pack>.json` files) created with
+   OIconForge inside your own Skyrim animation packs, icon packs, or modlists
+   under any license of your choice, without bundling OIconForge itself.
+   Crediting OIconForge is appreciated but not required.
+
+d) Compatibility Patches, Theme Packs, Override Packs & Integrations:
+   You may create and publish independent compatibility patches, INI
+   configuration presets, custom themed icon/hub/symbol packs
+   (`Interface/OStim/icons/OIconForge/<theme>/...`), per-pack override JSONs
+   (`SKSE/Plugins/OIconForge/overrides/*.json`), or third-party mods that
+   interact with The Software, PROVIDED THAT:
+   - Your patch or integration requires the official release of OIconForge as
+     an external dependency where applicable; and
+   - Your upload does NOT bundle, repackage, or redistribute `OIconForge.dll`,
+     `oiconforge.exe`, `oiconforge-cli.exe`, bundled OIconForge symbol packs,
+     or core source code (except for the Public API Files covered in Section 4).
+
+e) Translations:
+   You may create and publish translations of The Software (such as translated
+   UI strings or documentation), PROVIDED THAT:
+   - The translation is distributed strictly as a translation-only patch or
+     submitted via Pull Request;
+   - It does not bundle `OIconForge.dll`, `oiconforge.exe`, `oiconforge-cli.exe`,
+     or the full release archive; and
+   - Clear credit and a link back to the official OIconForge page are provided.
+
+================================================================================
+3. PROHIBITED USES (WHAT YOU MAY NOT DO)
+================================================================================
+Without prior written permission from the Author, you may NOT:
+
+a) Redistribute or Re-upload:
+   Upload, host, mirror, or distribute The Software (in whole or in part,
+   whether unmodified or modified, from any version or commit) as a standalone
+   mod, tool, fork, or replacement package on Nexus Mods, Steam Workshop,
+   Bethesda.net, Discord, Patreon, LoversLab, or any other website or platform.
+
+b) Plagiarize or Rebrand:
+   Copy substantial portions of the Rust HKX/NIF/BSA/rendering engine, C++ SKSE
+   plugin, or Desktop Studio frontend to publish under your own name or as a
+   competing/derivative standalone mod or tool.
+
+c) Commercial Use or Paywalling:
+   Sell, rent, sublicense, or place The Software, any patch, or any derivative
+   work behind a paywall, donation lock, or commercial subscription.
+
+================================================================================
+4. PERMISSIVE EXCEPTION FOR PUBLIC API INTEROP FILES (MIT LICENSE)
+================================================================================
+To allow third-party SKSE plugins and UI mods to freely compile against and
+interface with OIconForge without licensing friction, the Public API Files
+(`skse-plugin/include/OIconForge_PublicAPI.h`) are licensed under the MIT
+License:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+the Public API Files to use, copy, include, compile against, and distribute
+those specific interface files within their own third-party mods, subject to
+retaining the copyright notice in those files. This exception applies ONLY to
+the Public API Files and does not extend to any other file in this repository.
+
+================================================================================
+5. THIRD-PARTY OPEN-SOURCE COMPONENTS
+================================================================================
+OIconForge incorporates or builds against third-party permissively licensed
+open-source libraries, each governed by its own license terms:
+- CommonLibSSE-NG v4.14.0 (`skse-plugin/extern/CommonLibSSE-NG`): MIT License
+  (Copyright (c) 2018 Ryan-rsm-McKenzie and contributors)
+- OpenVR headers/import library: BSD-3-Clause License
+- spdlog, DirectXTK: MIT License; rapidcsv: BSD-3-Clause License
+- Tauri v2 & Rust crate dependencies (`Cargo.toml`): MIT / Apache-2.0 Licenses
+- React, Tailwind CSS, lucide-react (`package.json`): MIT / ISC Licenses
+
+================================================================================
+6. CONTRIBUTOR LICENSE AGREEMENT (INBOUND CONTRIBUTIONS)
+================================================================================
+By submitting a Pull Request, patch, or other contribution to this repository,
+you represent that you have the right to submit the contribution and you grant
+the Author a perpetual, worldwide, irrevocable, royalty-free, transferable
+license to use, modify, reproduce, and distribute your contribution as part of
+The Software across all official distribution channels.
+
+================================================================================
+7. DISCLAIMER OF WARRANTY
+================================================================================
+THE SOFTWARE AND ITS SOURCE CODE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE FOR ANY CLAIM, DAMAGES, OR
+OTHER LIABILITY ARISING FROM THE USE OF OR INABILITY TO USE THE SOFTWARE.

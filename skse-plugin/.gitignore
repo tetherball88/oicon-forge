@@ -1,0 +1,7 @@
+build/
+install/
+dist/SKSE/Plugins/OIconForge/cache*.json
+dist/Interface/OStim/icons/OIconForge/Auto/
+rust-core/target/
+*.pdb
+*.ilk

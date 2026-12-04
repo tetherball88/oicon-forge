@@ -1,0 +1,16 @@
+node_modules/
+/dist/
+/out/
+forged_icons/
+src-tauri/target/
+skse-plugin/build/
+skse-plugin/install/
+skse-plugin/rust-core/target/
+skse-plugin/dist/SKSE/Plugins/OIconForge/cache*.json
+skse-plugin/dist/Interface/OStim/icons/OIconForge/Auto/
+oiconforge_config.json
+oiconforge_overrides.json
+*.bak.json
+*.corrupt.bak
+*.dds
+!skse-plugin/dist/Interface/**/*.dds

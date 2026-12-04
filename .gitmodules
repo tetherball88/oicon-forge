@@ -1,0 +1,3 @@
+[submodule "skse-plugin/extern/CommonLibSSE-NG"]
+	path = skse-plugin/extern/CommonLibSSE-NG
+	url = https://github.com/alandtse/CommonLibVR.git

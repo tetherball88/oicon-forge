@@ -1,0 +1,232 @@
+[center][size=6][b][color=#f4a261]🔨 OIconForge[/color][/b][/size]
+[size=4][b]Automatic 3D Pose Icons for Every OStim Animation Pack — Plus a Visual Icon Studio for Modders[/b][/size]
+[size=2][color=#aaaaaa]Skyrim SE (1.5.97) • AE (1.6.x) • VR  |  Zero ESP Slots  |  6 Visual Styles  |  OStim Standalone & OStim Prism[/color][/size][/center]
+
+[quote][center][color=#64b5f6][b]No more blank boxes, "?" placeholders, generic arrows, or clashing icon packs.[/b][/color]
+Install once, launch Skyrim, and OIconForge automatically turns every installed OStim animation into a crisp, matching pose icon — right inside your game.[/center][/quote]
+
+[line]
+
+[size=5][b][color=#f4a261]✨ What Does OIconForge Do?[/color][/b][/size]
+
+If you use multiple OStim animation packs, you have probably noticed the same headache: some packs have blank icons, some use generic placeholder arrows for every stage, and others have completely different art styles that clash inside your menu.
+
+[b]OIconForge solves this automatically.[/b] It reads the actual animations installed in your game and generates clean, easy-to-read pose icons for your OStim menus — showing the real body pose, furniture, props, and helpful activity indicators — all in one unified style of your choice.
+
+[list]
+[*][b]Plug & Play for Players:[/b] Just install the SKSE plugin with MO2 or Vortex and launch Skyrim. No manual setup, no Blender, no Python, and no editing animation files.[/*]
+[*][b]Works With Every Animation Pack:[/b] Automatically covers newly installed packs, missing icons, placeholder icons, and mismatched 3rd-party icons.[/*]
+[*][b]Works in Both OStim Standalone & OStim Prism:[/b] Icons appear live in standard OStim menus and OStim Prism alike.[/*]
+[*][b]Zero ESP / ESL Slots & 100% Save-Safe:[/b] Pure SKSE plugin. Never edits your animation pack JSONs or touches your save file — safe to install, switch themes, or remove at any time.[/*]
+[/list]
+
+[line]
+
+[size=5][b][color=#f4a261]🎮 How It Works for Players[/color][/b][/size]
+
+[list=1]
+[*][b]Install the Main File:[/b] Download [b]OIconForge - SKSE Plugin[/b] and install it with Mod Organizer 2 or Vortex just like any other SKSE mod.[/*]
+[*][b]First Launch (Automatic Background Generation):[/b] When Skyrim starts, OIconForge quietly generates missing pose icons in the background using spare CPU threads while you load your save. It does [b]not[/b] use your graphics card and will not stutter your gameplay. If you open an OStim menu before background generation finishes, OIconForge immediately prioritizes the icons on the screen you are looking at.[/*]
+[*][b]Every Launch After That (Instant!):[/b] Generated icons are saved to a local cache on disk. On every future launch, OIconForge checks your packs in a fraction of a second and only generates icons if you installed a new animation pack.[/*]
+[/list]
+
+[size=4][b][color=#ffd93d]What You Get In-Game[/color][/b][/size]
+
+[list]
+[*][b]6 Built-In Visual Styles (Switch Anytime!):[/b] Pick the look that fits your UI best by changing one word in [font=Courier New]OIconForge.ini[/font]. All [b]160 themed OStim core UI icons[/b] (utility symbols, Undress/Clothes menu, furniture/objects, actions, detail, and hubs) are already bundled for all 6 styles and switch automatically:
+  [list]
+  [*][b][color=#64b5f6]ostim[/color][/b] [i](Default)[/i] — Satin sky-blue & orchid-magenta silhouettes matching classic OStim Standalone[/*]
+  [*][b][color=#f7768e]neon[/color][/b] — Glowing electric cyan & hot-pink neon glass contours[/*]
+  [*][b][color=#e9c46a]skyrim-gold[/color][/b] — Nordic steel-silver & Imperial gold luminous contours[/*]
+  [*][b][color=#e2e8f0]minimal-white[/color][/b] — Clean flat white & slate vector line art[/*]
+  [*][b][color=#d4a373]parchment[/color][/b] — Warm sepia & crimson ink sketch on aged Skyrim parchment[/*]
+  [*][b][color=#cbd5e1]clay[/color][/b] — Soft neutral 3D matte studio clay figures[/*]
+  [/list]
+[/*]
+[*][b]Real Pose Previews on Stage Arrows:[/b] Instead of guessing what [i]Next[/i], [i]Back[/i], or [i]Climax[/i] arrows lead to, OIconForge replaces stage progression arrows with an icon of the actual pose you are moving to. Your [i]Return[/i] buttons, menu symbols, and animation pack logos stay intact.[/*]
+[*][b]Furniture, Props & Helpful Corner Badges:[/b] Renders beds, chairs, tables, benches, walls, and animation props automatically, along with subtle corner indicators for Climax, Magic, Mood/Intent, and Activity type.[/*]
+[*][b]Smart Anatomy Handling:[/b] Automatically uses your installed body and anatomy mods (CBBE/3BA, BHUNP, HIMBO, TNG/SOS — or vanilla Skyrim meshes if unmodded) and keeps male anatomy cleanly hidden on hugs, kisses, standing, and idle poses so silhouettes stay tasteful and readable.[/*]
+[*][b]Respects Author-Curated Icons & Angles:[/b] If an animation pack already ships its own OIconForge icons or custom camera adjustments, OIconForge automatically respects and uses them.[/*]
+[/list]
+
+[line]
+
+[size=5][b][color=#f4a261]📦 Which Download Do I Need?[/color][/b][/size]
+
+There are [b]two files[/b] in the Files tab — most players only need the first one:
+
+[list=1]
+[*][b][color=#64b5f6]OIconForge - SKSE Plugin[/color] (Main File — For Players)[/b]
+Install this with Mod Organizer 2 or Vortex and launch Skyrim via SKSE. Everything runs automatically in-game.[/*]
+[*][b][color=#ffd93d]OIconForge - Standalone Studio & CLI[/color] (Optional File — For Mod Authors & Tinkerers)[/b]
+A standalone Windows desktop app ([font=Courier New]oiconforge.exe[/font]) and command-line tool ([font=Courier New]oiconforge-cli.exe[/font]). [b]Do NOT install this in MO2/Vortex.[/b] Extract it to any folder outside Skyrim whenever you want to visually inspect poses, manually adjust camera angles, and export per-pack override JSONs for [font=Courier New]OIconForge.dll[/font].[/*]
+[/list]
+
+[line]
+
+[size=5][b][color=#f4a261]📋 Requirements & Compatibility[/color][/b][/size]
+
+[list]
+[*][b]Skyrim Special Edition (1.5.97)[/b], [b]Anniversary Edition (1.6.x)[/b], or [b]Skyrim VR[/b][/*]
+[*][b]SKSE64[/b] (matching your Skyrim version)[/*]
+[*][b]Address Library for SKSE Plugins[/b] (All-in-One SE/AE, or VR Address Library for VR)[/*]
+[*][b]OStim Standalone[/b] (and optionally [b]OStim Prism[/b] — both are supported automatically)[/*]
+[*][b]No Visual C++ Redistributable required[/b] — everything needed is built right into [font=Courier New]OIconForge.dll[/font].[/*]
+[*][b]Compatible with all OStim animation packs & body mods[/b] — never edits scene files or requires patches.[/*]
+[/list]
+
+[line]
+
+[size=5][b][color=#f4a261]⚙️ Easy Configuration ([font=Courier New]OIconForge.ini[/font])[/color][/b][/size]
+
+OIconForge works great out of the box with zero editing. If you want to customize how it looks or runs, open [font=Courier New]SKSE\Plugins\OIconForge.ini[/font] in Notepad:
+
+[list]
+[*][b]Change Visual Style:[/b] Set [font=Courier New]Theme = ostim[/font] to [font=Courier New]neon[/font], [font=Courier New]skyrim-gold[/font], [font=Courier New]minimal-white[/font], [font=Courier New]parchment[/font], or [font=Courier New]clay[/font]. Switching themes keeps each theme's cache separate, so you can swap back anytime without regenerating![/*]
+[*][b]Choose Startup vs. On-Demand Generation:[/b]
+  [list]
+  [*][font=Courier New]GenerationMode = prebake[/font] [i](Default)[/i] — Quietly generates missing icons in the background on startup so every menu feels instant.[/*]
+  [*][font=Courier New]GenerationMode = on-demand[/font] — Uses 0% startup CPU and minimal disk space; generates icons only for the specific menus you actually open (and caches them permanently afterward).[/*]
+  [/list]
+[/*]
+[*][b]Exclude Specific Packs:[/b] Add pack names to [font=Courier New]ExcludePacks =[/font] (comma-separated) if you want OIconForge to leave a particular pack completely untouched.[/*]
+[/list]
+
+[spoiler=Click to view all OIconForge.ini options]
+[font=Courier New][General][/font]
+[list]
+[*][font=Courier New]Enabled = true[/font] — Master on/off switch.[/*]
+[*][font=Courier New]Theme = ostim[/font] — Active icon style ([font=Courier New]ostim[/font], [font=Courier New]neon[/font], [font=Courier New]skyrim-gold[/font], [font=Courier New]minimal-white[/font], [font=Courier New]parchment[/font], [font=Courier New]clay[/font]).[/*]
+[*][font=Courier New]IconSize = 128[/font] — Output icon resolution (64–256, multiple of 4; OStim standard is 128).[/*]
+[*][font=Courier New]GenerationMode = prebake[/font] — [font=Courier New]prebake[/font] (background on launch) or [font=Courier New]on-demand[/font] (only when a menu opens).[/*]
+[*][font=Courier New]OnDemandWaitMs = -1[/font] — Max milliseconds a menu waits for visible icons to finish forging ([font=Courier New]-1[/font] = auto: 0 ms in prebake, 500 ms in on-demand; [font=Courier New]0[/font] = never wait).[/*]
+[*][font=Courier New]SampleTime = 0.25[/font] — Default point in each animation loop (0.0 to 1.0) used to capture the pose.[/*]
+[*][font=Courier New]WorkerThreads = 0[/font] — Background CPU threads ([font=Courier New]0[/font] = auto: half of CPU cores, max 8).[/*]
+[/list]
+
+[font=Courier New][Filtering][/font]
+[list]
+[*][font=Courier New]SkipShippedOIconForgeIcons = true[/font] — Preserves pre-made OIconForge icons shipped by animation packs.[/*]
+[*][font=Courier New]ForgeAllScenes = true[/font] — Generates icons for every non-hub pose scene.[/*]
+[*][font=Courier New]SkipHubs = true[/font] — Preserves hub icons and pack logos.[/*]
+[*][font=Courier New]ThemeOStimSymbols = true[/font] — Applies your active theme to all 160 bundled OStim core UI icons (Return, Settings, Undress/Clothes, Objects, Hubs, etc.).[/*]
+[*][font=Courier New]ReplaceStageSymbolsWithPoses = true[/font] — Replaces Next/Back/Climax stage arrows with real target pose icons.[/*]
+[*][font=Courier New]ExcludePacks =[/font] — Comma-separated pack or folder names to skip completely.[/*]
+[/list]
+
+[font=Courier New][Rendering][/font]
+[list]
+[*][font=Courier New]IncludeSchlong = true[/font] / [font=Courier New]SchlongOnlyOnInteraction = true[/font] / [font=Courier New]SchlongScale = 1.3[/font] — Smart male anatomy rendering (hidden on non-intimate scenes by default).[/*]
+[*][font=Courier New]IncludeFurniture = true[/font] — Renders Skyrim furniture meshes aligned to OStim markers.[/*]
+[*][font=Courier New]IncludeAnimObjects = true[/font] — Renders animation props (bottles, weapons, toys, etc.).[/*]
+[*][font=Courier New]AutoBodyFocus = true[/font] — Automatically zooms closer on oral/manual/intimate poses.[/*]
+[*][font=Courier New]IncludeMagicBadge / IncludeClimaxBadge / IncludeIntentBadge / IncludeActivityBadge = true[/font] — Toggle individual corner badges on or off.[/*]
+[/list]
+
+[font=Courier New][Assets][/font]
+[list]
+[*][font=Courier New]SkeletonPath =[/font] / [font=Courier New]SchlongNifPath =[/font] — Leave blank to auto-detect your active Skyrim/modded meshes. You can also drop custom reference [font=Courier New].nif[/font] / [font=Courier New]skeleton.hkx[/font] files into [font=Courier New]Data\SKSE\Plugins\OIconForge\meshes\[/font].[/*]
+[/list]
+[/spoiler]
+
+[line]
+
+[size=5][b][color=#f4a261]🛠️ For Modders & Animation Pack Authors[/color][/b][/size]
+
+Want complete artistic control over how your animation pack's icons look — exact camera angle, zoom, pose timing, prop visibility, or corner badges?
+
+Download the optional [b]OIconForge - Standalone Studio & CLI[/b] ZIP, extract it anywhere on your PC, and run [font=Courier New]oiconforge.exe[/font]. It gives you a real-time 3D Pose Icon Studio right on your desktop — [b]no Blender, no Python, and no need to launch Skyrim[/b]!
+
+[size=4][b][color=#ffd93d]Step-by-Step: Manually Adjusting a Scene's Icon[/color][/b][/size]
+
+[list=1]
+[*][b]Open Your Pack or MO2 Folder:[/b] Click the folder button in the top-left of [font=Courier New]oiconforge.exe[/font] and choose either your single animation pack folder or your entire Mod Organizer 2 [font=Courier New]mods\[/font] directory. Studio automatically detects MO2 profiles, enabled packs, and your body/skeleton meshes (and falls back cleanly to vanilla Skyrim BSAs if needed).[/*]
+[*][b]Browse & Preview Live:[/b] Click any scene in the left tree to inspect it in the interactive [b]3D Pose Viewport[/b] right beside live [b]128×128 icon previews[/b] across whichever of the 6 styles you select in the top bar. You can filter the list by [i]All Scenes[/i] vs. [i]First Only[/i], or by [i]Missing[/i] / [i]Forged[/i] / [i]★ Custom[/i].[/*]
+[*][b]Frame the Camera Exactly How You Want:[/b]
+  [list]
+  [*][b]Left-drag[/b] in the 3D viewport to orbit around the actors[/*]
+  [*][b]Right-drag[/b], [b]Middle-drag[/b], [b]Shift + Left-drag[/b], or [b]W / A / S / D[/b] to pan the camera[/*]
+  [*][b]Scroll wheel[/b] to zoom in or out[/*]
+  [*][b]Flip 180°[/b] button to instantly swing to the opposite side[/*]
+  [*][b]Body Focus / Full Body[/b] toggle to switch between intimate close-up framing and full-body silhouettes[/*]
+  [*][b]Reset[/b] anytime to jump back to automatic framing[/*]
+  [/list]
+[/*]
+[*][b]Pick the Best Moment in the Animation:[/b] Press [b]Space[/b] to play or pause the animation, drag the timeline slider, or press the [b]Left / Right Bracket ([ / ])[/b] keys to nudge the pose backward or forward in 5% steps until the silhouette reads cleanly.[/*]
+[*][b]Fine-Tune Pose Details, Props & Badges:[/b]
+  [list]
+  [*]Adjust per-actor [b]sosBend[/b] sliders and toggle [b]Schlong[/b] visibility per scene.[/*]
+  [*]Toggle [b]Furniture[/b] on/off, or uncheck individual [b]AnimObject props[/b] if a bulky prop blocks the view.[/*]
+  [*]Override corner badges ([b]Mood/Intent[/b], [b]Magic[/b], [b]Climax[/b], and [b]Primary / Secondary Activity[/b] badges like V, A, DP, BJ, DT, FJ, GR, Cumshot, Vampire Bite).[/*]
+  [/list]
+[/*]
+[*][b]Speed Up Multi-Stage Editing:[/b] Press [b]Ctrl+C[/b] on a scene you just dialed in, then select the next stage and press [b]Ctrl+V[/b] to copy your camera angle, frame time, [font=Courier New]sosBend[/font], hidden props, and badge settings instantly! Switch to the [b]Contact Sheet Grid[/b] anytime to inspect an entire folder of icons at once and click any tile to tweak it.[/*]
+[/list]
+
+[size=4][b][color=#ffd93d]Shipping Your Custom Angles With Your Animation Pack (1 File, Under 400 KB!)[/color][/b][/size]
+
+Instead of bundling hundreds of megabytes of pre-baked [font=Courier New].dds[/font] textures or editing any scene JSON files, you ship [b]only your hand-tuned camera, timing, prop, and badge adjustments[/b] in a single lightweight file inside your mod:
+[font=Courier New]SKSE\Plugins\OIconForge\overrides\<YourPackName>.json[/font]
+
+[list=1]
+[*][b]Saved Directly Into Your Pack Automatically:[/b] By default, every tweak you make saves straight into your pack's [font=Courier New]SKSE\Plugins\OIconForge\overrides\<YourPackName>.json[/font] automatically! You can also click [b][color=#ffd93d]Export Overrides[/color][/b] in the top bar anytime to export a clean standalone folder ready to zip and share.[/*]
+[*][b]Drop That Folder Into Your Animation Pack:[/b] Ship it loose or inside your pack's [font=Courier New].bsa[/font] — [b]zero scene JSON edits[/b] and [b]zero file conflicts[/b] with any other pack.[/*]
+[*][b]Works Across All 6 Themes Automatically:[/b] [font=Courier New]OIconForge.dll[/font] automatically discovers and merges every installed pack's [font=Courier New]overrides\*.json[/font], so players instantly get your exact hand-crafted framing in [b]whichever of the 6 visual themes they choose[/b]. And if you tweak 5 scenes in a future pack update, players' caches only regenerate those 5 icons.[/*]
+[/list]
+
+[size=4][b][color=#ffd93d]Bonus Tools for Modders[/color][/b][/size]
+
+[list]
+[*][b]Batch Forge & Contact Sheets:[/b] Need local [font=Courier New].dds[/font] or [font=Courier New].png[/font] preview sheets for Nexus gallery images or QA? Forge any scene, folder, or pack and export stitched PNG contact sheets in one click.[/*]
+[*][b]Headless Batch CLI ([font=Courier New]oiconforge-cli.exe[/font]):[/b] Automate bulk forging, single-scene renders, HKX inspection, and per-pack override splitting from scripts.[/*]
+[*][b]100% Free to Bundle Your Output:[/b] Every [font=Courier New]overrides\<Pack>.json[/font] file and every icon ([font=Courier New].dds[/font] / [font=Courier New].png[/font]) you generate with OIconForge is [b]100% free to include and redistribute[/b] in your own animation packs under any license you choose![/*]
+[/list]
+
+[spoiler=Click to view Studio Keyboard Shortcuts & Quick CLI Examples]
+[b]3D Studio Shortcuts:[/b]
+[list]
+[*][font=Courier New]Space[/font] — Play / Pause animation preview[/*]
+[*][font=Courier New][ / ][/font] — Step animation backward / forward by 5%[/*]
+[*][font=Courier New]Up[/font] / [font=Courier New]Down[/font] — Previous / Next scene[/*]
+[*][font=Courier New]F[/font] — Forge current scene preview for all selected styles[/*]
+[*][font=Courier New]Ctrl+C[/font] / [font=Courier New]Ctrl+V[/font] — Copy / Paste camera, time, [font=Courier New]sosBend[/font], props & badge settings[/*]
+[*][font=Courier New]W / A / S / D[/font] (+ [font=Courier New]Shift[/font]) — Pan camera (hold Shift for larger steps)[/*]
+[/list]
+
+[b]Headless CLI Examples:[/b]
+[list]
+[*]Export per-pack override JSONs cleanly into each pack folder:
+[font=Courier New]oiconforge-cli.exe export-overrides --pack-dir "C:\Path\To\Packs" --in-place[/font][/*]
+[*]Batch-forge preview icons for a pack across all 6 themes:
+[font=Courier New]oiconforge-cli.exe batch --pack-dir "C:\Path\To\MyPack" --out-dir ".\out" --all-themes[/font][/*]
+[/list]
+[/spoiler]
+
+[line]
+
+[size=5][b][color=#f4a261]❓ FAQ & Troubleshooting[/color][/b][/size]
+
+[list]
+[*][b]Will this hurt my FPS or cause stuttering?[/b]
+No! Icon generation runs strictly on low-priority background CPU threads — it never touches your GPU or Skyrim's render thread. Once your installed packs finish caching on the first launch, OIconForge sits completely idle at 0% CPU.[/*]
+[*][b]Why do generated files appear in my MO2 Overwrite folder?[/b]
+That is completely normal and expected! OIconForge writes its cached icons to [font=Courier New]Interface\OStim\icons\OIconForge\Auto\<theme>\[/font] and its cache manifest to [font=Courier New]SKSE\Plugins\OIconForge\cache_<theme>.json[/font]. You can leave them in Overwrite or drag them into a dedicated "OIconForge Cache" mod in MO2 whenever you like.[/*]
+[*][b]How do I switch icon styles later?[/b]
+Just change [font=Courier New]Theme = ...[/font] in [font=Courier New]SKSE\Plugins\OIconForge.ini[/font] and launch Skyrim. Your old theme's cache is preserved automatically so switching back is instant.[/*]
+[*][b]Where do I find the log file if I need help?[/b]
+Check [font=Courier New]Documents\My Games\Skyrim Special Edition\SKSE\OIconForge.log[/font] (or the equivalent VR folder) — it clearly lists loaded packs, detected meshes, active overrides, and generation progress.[/*]
+[*][b]Does it work with my modded bodies / TNG / SOS?[/b]
+Yes! OIconForge reads your active virtual [font=Courier New]Data\[/font] meshes automatically (with automatic fallback to vanilla Skyrim BSAs if no body mod is installed).[/*]
+[/list]
+
+[line]
+
+[size=5][b][color=#f4a261]📜 License & Source[/color][/b][/size]
+
+[list]
+[*][b]Author:[/b] tetherball88[/*]
+[*][b]License:[/b] Source-Available under the [b]OIconForge Source-Available Modding License[/b] (Copyright © 2026 tetherball88. All Rights Reserved). Built on MIT-licensed CommonLibSSE-NG.[/*]
+[*][b]Generated Icons & Overrides Grant:[/b] All [font=Courier New]overrides\*.json[/font] files and [font=Courier New].dds[/font]/[font=Courier New].png[/font] icons created with OIconForge may be freely bundled and distributed with your own mods under any license.[/*]
+[*][b]Artwork & Rendering Note:[/b] All animation pose icons are rendered directly in real time from your installed Skyrim 3D animations and character meshes (zero AI). The 160 optional themed OStim core UI icons (symbols, Undress/Clothes, objects, hubs) bundled in all 6 styles are original AI-generated artwork created specifically for OIconForge.[/*]
+[*][b]Do not re-upload[/b] the OIconForge plugin, Desktop Studio, or CLI executables to other sites without permission.[/*]
+[/list]

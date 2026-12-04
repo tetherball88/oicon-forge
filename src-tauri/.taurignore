@@ -1,0 +1,10 @@
+target/
+out/
+forged_icons/
+skse-plugin/
+**/oiconforge_config.json
+**/oiconforge_overrides.json
+**/*.bak.json
+**/*.corrupt.bak
+**/*.dds
+**/*.png
