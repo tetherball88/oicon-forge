@@ -101,7 +101,7 @@ function Check-RegexValue {
 
 Write-Host ""
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host " OIconForge Release Audit / Prep — $TagVersion (core $CoreVersion)" -ForegroundColor Cyan
+Write-Host " OIconForge Release Audit / Prep -- $TagVersion (core $CoreVersion)" -ForegroundColor Cyan
 Write-Host " Repo: $RepoRoot" -ForegroundColor DarkGray
 Write-Host "============================================================" -ForegroundColor Cyan
 
@@ -152,7 +152,7 @@ if ($ApplyVersion) {
 }
 
 # ---------------------------------------------------------------------------
-# 2. Git context (optional — handles uninitialized repos cleanly)
+# 2. Git context (optional -- handles uninitialized repos cleanly)
 # ---------------------------------------------------------------------------
 Write-Host ""
 Write-Host "--- Git Context ---" -ForegroundColor Cyan
@@ -430,7 +430,7 @@ if (Test-Path -LiteralPath $distDll) {
     if ($fvi.FileVersion -eq $WinVersion) {
         Write-Check "PASS" "OIconForge.dll FileVersion = $($fvi.FileVersion)"
     } else {
-        Write-Check "FAIL" "OIconForge.dll FileVersion = '$($fvi.FileVersion)' (expected '$WinVersion') — rebuild SKSE plugin!"
+        Write-Check "FAIL" "OIconForge.dll FileVersion = '$($fvi.FileVersion)' (expected '$WinVersion') -- rebuild SKSE plugin!"
     }
     if ($fvi.CompanyName -eq "tetherball88") {
         Write-Check "PASS" "OIconForge.dll CompanyName = $($fvi.CompanyName)"
@@ -444,7 +444,7 @@ if (Test-Path -LiteralPath $distDll) {
         if ($hDist -eq $hBuild) {
             Write-Check "PASS" "dist OIconForge.dll matches build/release/Release/OIconForge.dll (SHA-256)"
         } else {
-            Write-Check "FAIL" "dist OIconForge.dll differs from build/release/Release/OIconForge.dll — re-run build-all.ps1!"
+            Write-Check "FAIL" "dist OIconForge.dll differs from build/release/Release/OIconForge.dll -- re-run build-all.ps1!"
         }
     }
 
@@ -462,7 +462,7 @@ if (Test-Path -LiteralPath $distDll) {
         }
     }
     if ($newerSkse.Count -gt 0) {
-        Write-Check "FAIL" "OIconForge.dll is older than $($newerSkse.Count) source file(s) (e.g. $($newerSkse[0].Name)) — rebuild required!"
+        Write-Check "FAIL" "OIconForge.dll is older than $($newerSkse.Count) source file(s) (e.g. $($newerSkse[0].Name)) -- rebuild required!"
     } else {
         Write-Check "PASS" "OIconForge.dll is newer than all SKSE C++/Rust core sources"
     }
@@ -479,7 +479,7 @@ if (Test-Path -LiteralPath $guiExe) {
     if ($guiTriplet -eq $CoreVersion) {
         Write-Check "PASS" "bin/oiconforge.exe embedded version = $guiTriplet ($($guiFvi.FileVersion))"
     } else {
-        Write-Check "FAIL" "bin/oiconforge.exe embedded version = '$guiTriplet' (expected '$CoreVersion') — rebuild & sync bin/!"
+        Write-Check "FAIL" "bin/oiconforge.exe embedded version = '$guiTriplet' (expected '$CoreVersion') -- rebuild & sync bin/!"
     }
 
     if (Test-Path -LiteralPath $buildGuiExe) {
@@ -488,7 +488,7 @@ if (Test-Path -LiteralPath $guiExe) {
         if ($hBin -eq $hBuild) {
             Write-Check "PASS" "bin/oiconforge.exe matches src-tauri/target/release/oiconforge.exe (SHA-256)"
         } else {
-            Write-Check "FAIL" "bin/oiconforge.exe differs from src-tauri/target/release/oiconforge.exe — sync bin/!"
+            Write-Check "FAIL" "bin/oiconforge.exe differs from src-tauri/target/release/oiconforge.exe -- sync bin/!"
         }
     }
 
@@ -504,7 +504,7 @@ if (Test-Path -LiteralPath $guiExe) {
         }
     }
     if ($newerGui.Count -gt 0) {
-        Write-Check "FAIL" "bin/oiconforge.exe is older than $($newerGui.Count) source file(s) (e.g. $($newerGui[0].Name)) — rebuild required!"
+        Write-Check "FAIL" "bin/oiconforge.exe is older than $($newerGui.Count) source file(s) (e.g. $($newerGui[0].Name)) -- rebuild required!"
     } else {
         Write-Check "PASS" "bin/oiconforge.exe is newer than all frontend & Rust sources"
     }
@@ -517,7 +517,7 @@ if (Test-Path -LiteralPath $cliExe) {
         if ($hBin -eq $hBuild) {
             Write-Check "PASS" "bin/oiconforge-cli.exe matches src-tauri/target/release/oiconforge-cli.exe (SHA-256)"
         } else {
-            Write-Check "FAIL" "bin/oiconforge-cli.exe differs from src-tauri/target/release/oiconforge-cli.exe — sync bin/!"
+            Write-Check "FAIL" "bin/oiconforge-cli.exe differs from src-tauri/target/release/oiconforge-cli.exe -- sync bin/!"
         }
     }
 
@@ -525,7 +525,7 @@ if (Test-Path -LiteralPath $cliExe) {
     $newerCli = Get-ChildItem -LiteralPath (Join-Path $RepoRoot "src-tauri\src") -Recurse -File |
         Where-Object { $_.LastWriteTimeUtc -gt $cliTime }
     if ($newerCli.Count -gt 0) {
-        Write-Check "FAIL" "bin/oiconforge-cli.exe is older than $($newerCli.Count) Rust source file(s) (e.g. $($newerCli[0].Name)) — rebuild required!"
+        Write-Check "FAIL" "bin/oiconforge-cli.exe is older than $($newerCli.Count) Rust source file(s) (e.g. $($newerCli[0].Name)) -- rebuild required!"
     } else {
         Write-Check "PASS" "bin/oiconforge-cli.exe is newer than all Rust sources"
     }

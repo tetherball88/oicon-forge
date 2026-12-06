@@ -197,7 +197,7 @@ void OStimApiHook::TryInstall() {
         return;
     }
 
-    void* api = requestApi(OStimInterfaceVersion::V1, "OIconForge", REL::Version(1, 0, 0));
+    void* api = requestApi(OStimInterfaceVersion::V1, "OIconForge", REL::Version(1, 1, 0));
     if (!api) {
         SKSE::log::warn("OStimApiHook: RequestPluginAPI_Thread returned null.");
         return;

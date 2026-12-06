@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.1.0
+
+### Added
+- **Animation Pack Logo Corner Badge (Top-Right)**: Automatically detects which third-party animation pack each scene belongs to from OStim's scene graph and hub-entry `.dds` icons (loose or BSA-packed, with zero hardcoded pack names) and renders the pack's own logo in a compact, theme-matched top-right corner badge. Controlled by `IncludePackBadge = true` in `OIconForge.ini`, `--no-pack-badge` in `oiconforge-cli`, and a per-scene **Pack Logo** toggle in OIconForge Studio.
+- **Main Sidebar Button Theming & Static Icon API**: Automatically restyles OStim Standalone's Scaleform left sidebar buttons (`Options`, `Alignment`, `Search`) to match your active OIconForge theme with zero `.swf` edits, and exports `OIconForge_ResolveStaticIcon` in `OIconForge.dll` / `OIconForge_PublicAPI.h` so OStim Prism v2.2.0+ automatically themes its 4 sidebar buttons (`Navigation`, `Utility Options`, `Align Menu`, `Search`) across all 6 styles.
+- **Corner Indicators Guide**: Added `docs/INDICATORS_GUIDE.md` documenting all corner badges, stacking order, INI toggles, and per-scene Studio overrides.
+
+### Changed
+- **Bottom-Left Stacked Climax & Magic Layout**: Moved the Magic sparkles badge from the top-right corner into a matching violet pill in the bottom-left corner, sitting at the bottom-left slot when alone or stacking cleanly directly above the Climax sunburst badge when both apply — keeping the top-right corner dedicated to the Animation Pack Logo.
+- **Automatic One-Time Cache Upgrade**: Bumped the runtime cache version (`v3` to `v4`) so previously cached icons automatically regenerate once with the new corner badge layout.
+- **MIT CommonLibVR Build Hygiene**: Updated the SKSE plugin build and release audit scripts to build against MIT-licensed CommonLibVR.
+
 ## v1.0.0
 
 ### Added
