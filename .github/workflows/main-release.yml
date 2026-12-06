@@ -242,7 +242,9 @@ jobs:
           DRY_TOOL_FILE: out/OIconForge_Studio_${{ needs.make-release.outputs.clean_version }}.zip
           DRY_VERSION: ${{ needs.make-release.outputs.clean_version }}
           DRY_MOD_NAME: ${{ vars.NEXUSMODS_DISPLAY_NAME || 'OIconForge - SKSE Plugin' }}
+          DRY_MOD_DESC: "Install this one as usual mod"
           DRY_TOOL_NAME: ${{ vars.NEXUSMODS_TOOL_DISPLAY_NAME || 'OIconForge - Standalone Studio & CLI' }}
+          DRY_TOOL_DESC: "Don't install it with mod manager. It is optional app if you want to fine tune icons. Mostly for other mod/animation authors."
           DRY_TOOL_CATEGORY: ${{ vars.NEXUSMODS_TOOL_CATEGORY || 'optional' }}
           DRY_CHANGELOG: ${{ needs.make-release.outputs.changelog_text }}
         run: |
@@ -250,7 +252,9 @@ jobs:
           ls -lh "${DRY_MOD_FILE}" "${DRY_TOOL_FILE}"
           echo "version: ${DRY_VERSION}"
           echo "mod display_name: ${DRY_MOD_NAME} (category: main)"
+          echo "mod description: ${DRY_MOD_DESC}"
           echo "tool display_name: ${DRY_TOOL_NAME} (category: ${DRY_TOOL_CATEGORY})"
+          echo "tool description: ${DRY_TOOL_DESC}"
           echo "--- SKSE Mod ZIP contents ---"
           unzip -l "${DRY_MOD_FILE}" | head -n 40
           echo "--- Standalone Studio ZIP contents ---"
@@ -268,10 +272,12 @@ jobs:
           filename: out/OIconForge_SKSE_${{ needs.make-release.outputs.clean_version }}.zip
           version: ${{ needs.make-release.outputs.clean_version }}
           display_name: ${{ vars.NEXUSMODS_DISPLAY_NAME || 'OIconForge - SKSE Plugin' }}
+          description: "Install this one as usual mod"
           changelog: ${{ needs.make-release.outputs.changelog_text }}
           category: main
           update_mod_version: true
           primary_mod_manager_download: true
+          allow_mod_manager_download: true
           archive_existing_version: false
 
       - name: Upload Standalone Studio & CLI ZIP to Nexus Mods
@@ -284,8 +290,10 @@ jobs:
           filename: out/OIconForge_Studio_${{ needs.make-release.outputs.clean_version }}.zip
           version: ${{ needs.make-release.outputs.clean_version }}
           display_name: ${{ vars.NEXUSMODS_TOOL_DISPLAY_NAME || 'OIconForge - Standalone Studio & CLI' }}
+          description: "Don't install it with mod manager. It is optional app if you want to fine tune icons. Mostly for other mod/animation authors."
           changelog: ${{ needs.make-release.outputs.changelog_text }}
           category: ${{ vars.NEXUSMODS_TOOL_CATEGORY || 'optional' }}
           update_mod_version: false
           primary_mod_manager_download: false
+          allow_mod_manager_download: false
           archive_existing_version: false
