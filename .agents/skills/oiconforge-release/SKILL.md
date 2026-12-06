@@ -24,7 +24,7 @@ When a `v*` tag is pushed (typically via `tag-push.bat`), `.github/workflows/mai
 2. Runs **`publish-nexus`** on `ubuntu-latest` (`environment: nexusmods`):
    - Renames both archives to strip the leading `v` (`OIconForge_SKSE_X.Y.Z.zip` and `OIconForge_Studio_X.Y.Z.zip`).
    - Uploads `OIconForge_SKSE_X.Y.Z.zip` as the **Main File** (`NEXUSMODS_FILE_ID`, display name `OIconForge - SKSE Plugin`, `primary_mod_manager_download: true`).
-   - Uploads `OIconForge_Studio_X.Y.Z.zip` as the **Optional File** (`NEXUSMODS_TOOL_FILE_ID`, display name `OIconForge - Standalone Studio & CLI`, `category: optional`).
+   - Uploads `OIconForge_Studio_X.Y.Z.zip` as the **Optional File** (`NEXUSMODS_TOOL_FILE_ID`, display name `OIconForge - Standalone Studio and CLI`, `category: optional`).
    - Supports manual `workflow_dispatch` with `dry_run: true` to test the full build and verify ZIP contents & changelog without publishing.
 
 The release script in this skill automates version synchronization and pre-release hygiene checks so every build artifact, version string, INI default, license guard, and changelog entry is verified before tagging.

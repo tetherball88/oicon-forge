@@ -243,7 +243,7 @@ jobs:
           DRY_VERSION: ${{ needs.make-release.outputs.clean_version }}
           DRY_MOD_NAME: ${{ vars.NEXUSMODS_DISPLAY_NAME || 'OIconForge - SKSE Plugin' }}
           DRY_MOD_DESC: "Install this one as usual mod"
-          DRY_TOOL_NAME: ${{ vars.NEXUSMODS_TOOL_DISPLAY_NAME || 'OIconForge - Standalone Studio & CLI' }}
+          DRY_TOOL_NAME: ${{ vars.NEXUSMODS_TOOL_DISPLAY_NAME || 'OIconForge - Standalone Studio and CLI' }}
           DRY_TOOL_DESC: "Don't install it with mod manager. It is optional app if you want to fine tune icons. Mostly for other mod/animation authors."
           DRY_TOOL_CATEGORY: ${{ vars.NEXUSMODS_TOOL_CATEGORY || 'optional' }}
           DRY_CHANGELOG: ${{ needs.make-release.outputs.changelog_text }}
@@ -289,7 +289,7 @@ jobs:
           file_id: ${{ vars.NEXUSMODS_TOOL_FILE_ID || secrets.NEXUSMODS_TOOL_FILE_ID }}
           filename: out/OIconForge_Studio_${{ needs.make-release.outputs.clean_version }}.zip
           version: ${{ needs.make-release.outputs.clean_version }}
-          display_name: ${{ vars.NEXUSMODS_TOOL_DISPLAY_NAME || 'OIconForge - Standalone Studio & CLI' }}
+          display_name: ${{ vars.NEXUSMODS_TOOL_DISPLAY_NAME || 'OIconForge - Standalone Studio and CLI' }}
           description: "Don't install it with mod manager. It is optional app if you want to fine tune icons. Mostly for other mod/animation authors."
           changelog: ${{ needs.make-release.outputs.changelog_text }}
           category: ${{ vars.NEXUSMODS_TOOL_CATEGORY || 'optional' }}
