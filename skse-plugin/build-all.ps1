@@ -32,11 +32,14 @@ if (-not $CmakeExe) {
 }
 
 if (-not $env:COMMONLIB_SSE_FOLDER) {
+    $sharedClib = "E:/Skyrim/development/mods/_Sources/CommonLibVR"
     $bundledClib = Join-Path $PluginRoot "extern\CommonLibSSE-NG"
-    if (Test-Path $bundledClib) {
+    if (Test-Path $sharedClib) {
+        $env:COMMONLIB_SSE_FOLDER = $sharedClib
+    } elseif (Test-Path $bundledClib) {
         $env:COMMONLIB_SSE_FOLDER = $bundledClib
     } else {
-        throw "MIT CommonLibSSE-NG not found at $bundledClib and COMMONLIB_SSE_FOLDER is not set."
+        throw "MIT CommonLibVR not found at $sharedClib and COMMONLIB_SSE_FOLDER is not set."
     }
 }
 

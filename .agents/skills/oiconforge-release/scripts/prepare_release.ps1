@@ -295,7 +295,6 @@ $requiredFiles = @(
     "skse-plugin\dist\SKSE\Plugins\OIconForge.ini",
     "skse-plugin\dist\SKSE\Plugins\OIconForge.dll",
     "skse-plugin\include\OIconForge_PublicAPI.h",
-    "skse-plugin\extern\CommonLibSSE-NG\LICENSE",
     "bin\oiconforge.exe",
     "bin\oiconforge-cli.exe"
 )
@@ -315,16 +314,22 @@ foreach ($rf in $requiredFiles) {
 Write-Host ""
 Write-Host "--- License & Legal Hygiene ---" -ForegroundColor Cyan
 
-$clibRoot = Join-Path $RepoRoot "skse-plugin\extern\CommonLibSSE-NG"
+$clibRoot = if ($env:COMMONLIB_SSE_FOLDER -and (Test-Path -LiteralPath $env:COMMONLIB_SSE_FOLDER)) {
+    $env:COMMONLIB_SSE_FOLDER
+} elseif (Test-Path -LiteralPath "E:/Skyrim/development/mods/_Sources/CommonLibVR") {
+    "E:/Skyrim/development/mods/_Sources/CommonLibVR"
+} else {
+    Join-Path $RepoRoot "skse-plugin\extern\CommonLibSSE-NG"
+}
 $gplFiles = @("COPYING", "COPYING.txt") | Where-Object { Test-Path -LiteralPath (Join-Path $clibRoot $_) }
 if ($gplFiles.Count -gt 0) {
-    Write-Check "FAIL" "GPL file(s) found in CommonLibSSE-NG: $($gplFiles -join ', ')! Must use MIT CommonLibSSE-NG."
+    Write-Check "FAIL" "GPL file(s) found in CommonLib at '$clibRoot': $($gplFiles -join ', ')! Must use MIT CommonLib."
 } else {
     $clibLic = Join-Path $clibRoot "LICENSE"
     if ((Test-Path -LiteralPath $clibLic) -and ((Get-Content -LiteralPath $clibLic -Raw) -match 'MIT License')) {
-        Write-Check "PASS" "CommonLibSSE-NG is verified MIT-licensed (no COPYING/COPYING.txt)"
+        Write-Check "PASS" "CommonLib at '$clibRoot' is verified MIT-licensed (no COPYING/COPYING.txt)"
     } else {
-        Write-Check "FAIL" "CommonLibSSE-NG LICENSE missing or does not contain MIT License text"
+        Write-Check "FAIL" "CommonLib LICENSE missing at '$clibLic' or does not contain MIT License text"
     }
 }
 
