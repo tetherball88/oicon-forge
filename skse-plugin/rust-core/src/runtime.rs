@@ -3,8 +3,9 @@ use crate::dds;
 use crate::furniture::{normalize_furniture_type, BsaArchive, FurnitureMeshCache};
 use crate::hkx::{load_animation_bytes, load_skeleton_bytes, AnimationClip, QsTransform, Skeleton};
 use crate::mesh_render::{
-    render_skinned_scene_with_props, ActivityBadge, ActivityBadgeOverride, CameraOverride,
-    IntentBadge, IntentBadgeOverride, MeshTheme,
+    render_skinned_scene_with_props, resolve_pack_logo_icons, ActivityBadge, ActivityBadgeOverride,
+    CameraOverride, IntentBadge, IntentBadgeOverride, MeshTheme, PackBadgeIcon, PackLogoNavInput,
+    PackLogoSceneInput,
 };
 use crate::nif::{
     build_character_meshes_from_bytes, compute_bind_world_poses, CharacterMeshBytes,
@@ -22,7 +23,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Instant, UNIX_EPOCH};
 use walkdir::WalkDir;
 
-const ENGINE_CACHE_VERSION: u32 = 3;
+const ENGINE_CACHE_VERSION: u32 = 4;
 
 #[inline]
 fn lock_or_recover<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -161,6 +162,7 @@ pub struct RuntimeConfig {
     pub include_climax_badge: bool,
     pub include_intent_badge: bool,
     pub include_activity_badge: bool,
+    pub include_pack_badge: bool,
 }
 
 impl Default for RuntimeConfig {
@@ -189,6 +191,7 @@ impl Default for RuntimeConfig {
             include_climax_badge: true,
             include_intent_badge: true,
             include_activity_badge: true,
+            include_pack_badge: true,
         }
     }
 }
@@ -228,6 +231,7 @@ impl RuntimeConfig {
         mix(&mut h, &[self.include_climax_badge as u8]);
         mix(&mut h, &[self.include_intent_badge as u8]);
         mix(&mut h, &[self.include_activity_badge as u8]);
+        mix(&mut h, &[self.include_pack_badge as u8]);
         h
     }
 }
@@ -625,6 +629,8 @@ struct DataVfs {
     bsa_sigs: Vec<u64>,
     /// Lowercase normalized icon keys (relative to `Interface/OStim/icons/`, no `.dds`) found in BSAs.
     bsa_icons: HashSet<String>,
+    /// Lowercase normalized icon key -> `(bsa_idx, internal_rel_path)` for reading BSA-packed `.dds` logos.
+    bsa_icon_loc: HashMap<String, (usize, String)>,
     /// Pre-baked OIconForge scene pose icons shipped with packs (`Interface/OStim/icons/OIconForge/...`,
     /// excluding `Auto/`, `hubs/`, `symbols/`, and `OStim/` mirrors),
     /// keyed by lowercase filename stem -> list of UI `ImagePath`s (`"OStim/icons/OIconForge/.../*.dds"`).
@@ -642,6 +648,7 @@ impl DataVfs {
     fn build(data_dir: &Path, active_theme: &str, log: &Option<LogFn>) -> Self {
         let mut hkx_by_name: HashMap<String, HkxLocation> = HashMap::new();
         let mut bsa_icons: HashSet<String> = HashSet::new();
+        let mut bsa_icon_loc: HashMap<String, (usize, String)> = HashMap::new();
         let mut shipped_oiconforge_by_stem: HashMap<String, Vec<String>> = HashMap::new();
         let mut themed_icon_overrides: HashMap<String, String> = HashMap::new();
         let mut bsas: Vec<BsaArchive> = Vec::new();
@@ -849,6 +856,7 @@ impl DataVfs {
                                         }
                                     }
                                 }
+                                bsa_icon_loc.insert(norm_key.clone(), (bsa_idx, rel.to_string()));
                                 bsa_icons.insert(norm_key);
                                 useful = true;
                             }
@@ -906,6 +914,7 @@ impl DataVfs {
             bsas,
             bsa_sigs,
             bsa_icons,
+            bsa_icon_loc,
             shipped_oiconforge_by_stem,
             themed_icon_overrides,
             hkx_by_name,
@@ -965,6 +974,41 @@ impl DataVfs {
             return meta.is_file() && meta.len() >= 128;
         }
         false
+    }
+
+    /// Load & decode `Interface/OStim/icons/<norm_icon_key>.dds` (loose Data/ first, then BSA)
+    /// into a ready-to-composite `PackBadgeIcon` for the top-right Pack Badge.
+    fn read_pack_badge_icon(&self, raw_icon_path: &str) -> Option<Arc<PackBadgeIcon>> {
+        let norm_key = normalize_icon_key(raw_icon_path);
+        if norm_key.is_empty() {
+            return None;
+        }
+        let mut p = self
+            .data_dir
+            .join("Interface")
+            .join("OStim")
+            .join("icons");
+        for part in norm_key.split('/') {
+            if !part.is_empty() {
+                p.push(part);
+            }
+        }
+        let p = append_dds_ext(p);
+        if p.is_file() {
+            if let Ok((w, h, rgba)) = dds::read_dds_rgba(&p) {
+                return PackBadgeIcon::from_rgba(w, h, rgba).map(Arc::new);
+            }
+        }
+        if let Some((bsa_idx, rel_path)) = self.bsa_icon_loc.get(&norm_key) {
+            if let Some(bsa) = self.bsas.get(*bsa_idx) {
+                if let Ok(Some(bytes)) = bsa.read_file(rel_path) {
+                    if let Ok((w, h, rgba)) = dds::decode_dds_rgba_bytes(&bytes, rel_path) {
+                        return PackBadgeIcon::from_rgba(w, h, rgba).map(Arc::new);
+                    }
+                }
+            }
+        }
+        None
     }
 
     fn resolve_hkx(
@@ -1122,6 +1166,8 @@ struct RawNavigationJson {
     icon: Option<String>,
     #[serde(default)]
     description: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    priority: i32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1253,6 +1299,8 @@ pub struct SceneOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_climax_badge: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_pack_badge: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent_badge: Option<IntentBadgeOverride>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity_badge: Option<ActivityBadgeOverride>,
@@ -1272,6 +1320,7 @@ impl SceneOverride {
             && self.show_furniture.is_none()
             && self.show_magic_badge.is_none()
             && self.show_climax_badge.is_none()
+            && self.show_pack_badge.is_none()
             && self.intent_badge.is_none()
             && self.activity_badge.is_none()
             && self.secondary_activity_badge.is_none()
@@ -1574,6 +1623,7 @@ struct ForgeJob {
     detected_intent: Option<IntentBadge>,
     detected_activity: Option<ActivityBadge>,
     detected_secondary_activity: Option<ActivityBadge>,
+    pack_badge: Option<Arc<PackBadgeIcon>>,
 }
 
 /* ========================================================================== */
@@ -2370,6 +2420,7 @@ fn run_coordinator(
     // Pass 1: Parse all OStim scene JSONs & collect raw navigations.
     let mut parsed_scenes: HashMap<String, ParsedScene> = HashMap::new();
     let mut raw_navs: Vec<(String, String, String, Option<String>)> = Vec::new(); // (origin_l, dest_l, icon, desc)
+    let mut pack_logo_inputs: Vec<PackLogoSceneInput> = Vec::new();
     let mut malformed_json_count: usize = 0;
 
     for entry in WalkDir::new(&scenes_root).into_iter().filter_map(|e| e.ok()) {
@@ -2533,6 +2584,32 @@ fn run_coordinator(
             .any(|a| schlong_actions.contains(&a.trim().to_ascii_lowercase()));
         let (detected_activity, detected_secondary_activity) =
             ActivityBadge::detect_pair_from_actions(&action_types);
+
+        let mut nav_inputs: Vec<PackLogoNavInput> = Vec::with_capacity(doc.navigations.len() + 1);
+        let top_orig = doc.origin.clone().unwrap_or_default();
+        let top_dest = doc.destination.clone().unwrap_or_default();
+        if !top_orig.trim().is_empty() || !top_dest.trim().is_empty() {
+            nav_inputs.push(PackLogoNavInput {
+                origin: top_orig,
+                destination: top_dest,
+                icon: doc.icon.clone().unwrap_or_default(),
+                priority: 0,
+            });
+        }
+        for nav in &doc.navigations {
+            nav_inputs.push(PackLogoNavInput {
+                origin: nav.origin.clone().unwrap_or_default(),
+                destination: nav.destination.clone().unwrap_or_default(),
+                icon: nav.icon.clone().unwrap_or_default(),
+                priority: nav.priority,
+            });
+        }
+        pack_logo_inputs.push(PackLogoSceneInput {
+            id_lower: id_lower.clone(),
+            modpack: doc.modpack.clone(),
+            is_hub_or_idle: is_idle_or_hub,
+            navigations: nav_inputs,
+        });
 
         parsed_scenes.insert(
             id_lower.clone(),
@@ -2720,6 +2797,49 @@ fn run_coordinator(
         *guard = transition_map;
     }
 
+    // Pass 3.5: Automatically resolve each scene's owning animation pack main logo (.dds)
+    // from modpack metadata + hub-entry navigation graph, decoding each unique logo once.
+    let any_pack_override_on = scene_overrides
+        .values()
+        .any(|o| o.show_pack_badge == Some(true));
+    let mut scene_pack_badges: HashMap<String, Arc<PackBadgeIcon>> = HashMap::new();
+    if cfg.include_pack_badge || any_pack_override_on {
+        let resolved_logo_keys =
+            resolve_pack_logo_icons(&pack_logo_inputs, |ic| vfs.icon_exists(&normalize_icon_key(ic)));
+        let mut decoded_logo_cache: HashMap<String, Option<Arc<PackBadgeIcon>>> = HashMap::new();
+        for (sc_id, icon_key) in resolved_logo_keys {
+            let norm = normalize_icon_key(&icon_key);
+            let badge_opt = decoded_logo_cache
+                .entry(norm.clone())
+                .or_insert_with(|| {
+                    if cfg.theme_ostim_symbols {
+                        if let Some(themed) = shared.resolve_themed_static_icon(&icon_key) {
+                            if let Some(b) = vfs.read_pack_badge_icon(&themed) {
+                                return Some(b);
+                            }
+                        }
+                    }
+                    vfs.read_pack_badge_icon(&norm)
+                })
+                .clone();
+            if let Some(b) = badge_opt {
+                scene_pack_badges.insert(sc_id, b);
+            }
+        }
+        let unique_loaded = decoded_logo_cache.values().filter(|v| v.is_some()).count();
+        if !scene_pack_badges.is_empty() {
+            shared.log_msg(
+                LOG_INFO,
+                &format!(
+                    "Detected main pack logos for {} scenes ({} unique pack logos).",
+                    scene_pack_badges.len(),
+                    unique_loaded
+                ),
+            );
+        }
+    }
+    drop(pack_logo_inputs);
+
     // Pass 4: Evaluate eligibility, skip shipped OIconForge icons, check disk cache, build ForgeJobs.
     let mut jobs: Vec<ForgeJob> = Vec::new();
     let mut ready_immediate: Vec<(String, String)> = Vec::new();
@@ -2905,7 +3025,19 @@ fn run_coordinator(
             .as_ref()
             .map(|o| o.sos_bend.is_some() || !o.actor_sos_bends.is_empty())
             .unwrap_or(false);
+        let show_pack = scene_ov
+            .as_ref()
+            .and_then(|o| o.show_pack_badge)
+            .unwrap_or(cfg.include_pack_badge);
+        let pack_badge = if show_pack {
+            scene_pack_badges.get(&id_l).cloned()
+        } else {
+            None
+        };
         let mut ov_sig = scene_override_sig(scene_ov.as_ref());
+        if let Some(ref pb) = pack_badge {
+            ov_sig = (ov_sig ^ pb.hash.rotate_left(13) ^ 0x5041_434b_4244_4731).max(1);
+        }
         if cfg.schlong_only_on_interaction
             && !sc.has_schlong_interaction
             && has_bend_override
@@ -2964,6 +3096,7 @@ fn run_coordinator(
             detected_intent: sc.detected_intent,
             detected_activity: sc.detected_activity,
             detected_secondary_activity: sc.detected_secondary_activity,
+            pack_badge,
         });
     }
 
@@ -2987,6 +3120,7 @@ fn run_coordinator(
     drop(self_loop_transitions);
     drop(cache_snapshot);
     drop(scene_overrides);
+    drop(scene_pack_badges);
     drop(schlong_actions);
     drop(animobj_index);
 
@@ -3426,6 +3560,7 @@ fn forge_single_job(
         intent_badge,
         activity_badge,
         secondary_activity_badge,
+        job.pack_badge.as_deref(),
         cfg.auto_body_focus,
         show_schlong,
     );

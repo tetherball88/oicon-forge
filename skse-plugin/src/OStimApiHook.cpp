@@ -250,3 +250,8 @@ extern "C" __declspec(dllexport) const char* OIconForge_ResolveSceneIcon(
     const char* currentIconPath) {
     return OIconForge::EngineManager::GetSingleton()->ResolveIcon(sceneId, currentIconPath);
 }
+
+extern "C" __declspec(dllexport) const char* OIconForge_ResolveStaticIcon(
+    const char* currentIconPath) {
+    return OIconForge::EngineManager::GetSingleton()->ResolveStaticIcon(currentIconPath);
+}

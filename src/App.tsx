@@ -84,6 +84,7 @@ interface CopiedSceneSettings {
   effectiveFurniture: boolean;
   effectiveMagic: boolean;
   climaxOverride: boolean | null;
+  packBadgeOverride: boolean | null;
   effectiveIntent: IntentBadge | null;
   effectiveActivity: ActivityBadge | null;
   effectiveSecondaryActivity: ActivityBadge | null;
@@ -157,6 +158,7 @@ export function App() {
   const [showFurniture, setShowFurniture] = useState<boolean | null>(null);
   const [showMagicBadge, setShowMagicBadge] = useState<boolean | null>(null);
   const [showClimaxBadge, setShowClimaxBadge] = useState<boolean | null>(null);
+  const [showPackBadge, setShowPackBadge] = useState<boolean | null>(null);
   const [intentBadge, setIntentBadge] = useState<IntentBadgeOverride | null>(null);
   const [activityBadge, setActivityBadge] = useState<ActivityBadgeOverride | null>(null);
   const [secondaryActivityBadge, setSecondaryActivityBadge] =
@@ -215,6 +217,7 @@ export function App() {
         setShowFurniture(null);
         setShowMagicBadge(null);
         setShowClimaxBadge(null);
+        setShowPackBadge(null);
         setIntentBadge(null);
         setActivityBadge(null);
         setSecondaryActivityBadge(null);
@@ -241,6 +244,7 @@ export function App() {
       setShowFurniture(ov?.show_furniture ?? null);
       setShowMagicBadge(ov?.show_magic_badge ?? null);
       setShowClimaxBadge(ov?.show_climax_badge ?? null);
+      setShowPackBadge(ov?.show_pack_badge ?? null);
       setIntentBadge(ov?.intent_badge ?? null);
       setActivityBadge(ov?.activity_badge ?? null);
       setSecondaryActivityBadge(ov?.secondary_activity_badge ?? null);
@@ -583,6 +587,7 @@ export function App() {
       show_furniture: showFurniture,
       show_magic_badge: showMagicBadge,
       show_climax_badge: showClimaxBadge,
+      show_pack_badge: showPackBadge,
       intent_badge: intentBadge,
       activity_badge: activityBadge,
       secondary_activity_badge: secondaryActivityBadge,
@@ -600,6 +605,7 @@ export function App() {
     ov.show_furniture == null &&
     ov.show_magic_badge == null &&
     ov.show_climax_badge == null &&
+    ov.show_pack_badge == null &&
     ov.intent_badge == null &&
     ov.activity_badge == null &&
     ov.secondary_activity_badge == null;
@@ -639,6 +645,7 @@ export function App() {
       show_furniture: null,
       show_magic_badge: null,
       show_climax_badge: null,
+      show_pack_badge: null,
       intent_badge: null,
       activity_badge: null,
       secondary_activity_badge: null,
@@ -661,6 +668,7 @@ export function App() {
       setShowFurniture(null);
       setShowMagicBadge(null);
       setShowClimaxBadge(null);
+      setShowPackBadge(null);
       setIntentBadge(null);
       setActivityBadge(null);
       setSecondaryActivityBadge(null);
@@ -739,6 +747,7 @@ export function App() {
       effectiveFurniture: showFurniture ?? config.include_furniture,
       effectiveMagic: showMagicBadge ?? defaultMagic,
       climaxOverride: showClimaxBadge,
+      packBadgeOverride: showPackBadge,
       effectiveIntent: effIntent,
       effectiveActivity: effActivity,
       effectiveSecondaryActivity: effSecondaryActivity,
@@ -763,6 +772,7 @@ export function App() {
     showFurniture,
     showMagicBadge,
     showClimaxBadge,
+    showPackBadge,
     intentBadge,
     activityBadge,
     secondaryActivityBadge,
@@ -838,6 +848,13 @@ export function App() {
           : copiedSettings.climaxOverride,
       );
     }
+    if (copiedSettings.packBadgeOverride !== null) {
+      setShowPackBadge(
+        copiedSettings.packBadgeOverride === config.include_pack_badge
+          ? null
+          : copiedSettings.packBadgeOverride,
+      );
+    }
     const targetDefaultIntent = config.include_intent_badge
       ? activeScene.detected_intent
       : null;
@@ -891,6 +908,7 @@ export function App() {
         showFurniture,
         showMagicBadge,
         showClimaxBadge,
+        showPackBadge,
         intentBadge,
         activityBadge,
         secondaryActivityBadge,
@@ -944,6 +962,7 @@ export function App() {
     showFurniture,
     showMagicBadge,
     showClimaxBadge,
+    showPackBadge,
     intentBadge,
     activityBadge,
     secondaryActivityBadge,
@@ -1259,6 +1278,8 @@ export function App() {
               includeMagicBadgeGlobal={config.include_magic_badge}
               showClimaxBadge={showClimaxBadge}
               includeClimaxBadgeGlobal={config.include_climax_badge}
+              showPackBadge={showPackBadge}
+              includePackBadgeGlobal={config.include_pack_badge}
               intentBadge={intentBadge}
               includeIntentBadgeGlobal={config.include_intent_badge}
               activityBadge={activityBadge}
@@ -1353,6 +1374,11 @@ export function App() {
                 setIsDirty(true);
                 setLastForgeMs(null);
               }}
+              onShowPackBadgeChange={(v) => {
+                setShowPackBadge(v);
+                setIsDirty(true);
+                setLastForgeMs(null);
+              }}
               onIntentBadgeChange={(v) => {
                 setIntentBadge(v);
                 setIsDirty(true);
@@ -1414,6 +1440,8 @@ export function App() {
               includeMagicBadgeGlobal={config.include_magic_badge}
               showClimaxBadge={showClimaxBadge}
               includeClimaxBadgeGlobal={config.include_climax_badge}
+              showPackBadge={showPackBadge}
+              includePackBadgeGlobal={config.include_pack_badge}
               intentBadge={intentBadge}
               includeIntentBadgeGlobal={config.include_intent_badge}
               activityBadge={activityBadge}

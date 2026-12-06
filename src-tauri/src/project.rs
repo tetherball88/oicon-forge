@@ -5,8 +5,9 @@ use crate::furniture::{
 };
 use crate::hkx::{hkx_has_ostim_climax, load_animation, AnimationClip, QsTransform, Skeleton};
 use crate::mesh_render::{
-    render_skinned_scene_with_props, ActivityBadge, ActivityBadgeOverride, CameraOverride,
-    IntentBadge, IntentBadgeOverride, MeshTheme,
+    render_skinned_scene_with_props, resolve_pack_logo_icons, ActivityBadge, ActivityBadgeOverride,
+    CameraOverride, IntentBadge, IntentBadgeOverride, MeshTheme, PackBadgeIcon, PackLogoNavInput,
+    PackLogoSceneInput,
 };
 use crate::mo2::{detect_mo2_for_mods_dir, Mo2LibraryInfo, Mo2ModFilter};
 use crate::nif::CharacterMeshSet;
@@ -109,6 +110,8 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub include_activity_badge: bool,
     #[serde(default = "default_true")]
+    pub include_pack_badge: bool,
+    #[serde(default = "default_true")]
     pub auto_body_focus: bool,
     /// Global scene scope: `false` = All scenes (default, supports both graph-based and staged packs);
     /// `true` = First / Origin scenes only (for Next/Prev staged packs like Anubs/Billyy/NCK30).
@@ -177,6 +180,7 @@ impl Default for AppConfig {
             include_climax_badge: true,
             include_intent_badge: true,
             include_activity_badge: true,
+            include_pack_badge: true,
             auto_body_focus: true,
             first_scenes_only: false,
             mo2_mod_filter: Mo2ModFilter::EnabledOnly,
@@ -387,6 +391,8 @@ pub struct SceneOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_climax_badge: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_pack_badge: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent_badge: Option<IntentBadgeOverride>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity_badge: Option<ActivityBadgeOverride>,
@@ -406,6 +412,7 @@ impl SceneOverride {
             && self.show_furniture.is_none()
             && self.show_magic_badge.is_none()
             && self.show_climax_badge.is_none()
+            && self.show_pack_badge.is_none()
             && self.intent_badge.is_none()
             && self.activity_badge.is_none()
             && self.secondary_activity_badge.is_none()
@@ -858,6 +865,10 @@ pub struct SceneRecord {
     pub detected_activity: Option<ActivityBadge>,
     /// Auto-detected secondary activity disambiguator (stacked above bottom-right) when a scene combines 2+ distinct activities (e.g. `V` + `VampireBite` or `V` + `BJ`).
     pub detected_secondary_activity: Option<ActivityBadge>,
+    /// Auto-detected owning animation pack logo key (e.g. `"OStim/anub_pack"`, `"OARE/oare"`, `"MLC/mlc"`).
+    pub pack_logo_key: Option<String>,
+    /// Pre-decoded owning pack logo rendered into the top-right Pack Badge corner pill.
+    pub pack_badge: Option<Arc<PackBadgeIcon>>,
 }
 
 impl SceneRecord {
@@ -937,8 +948,12 @@ pub struct ScannedLibrary {
 struct RawSceneJson {
     #[serde(default)]
     name: String,
+    #[serde(default, alias = "modPack", alias = "Modpack", alias = "ModPack")]
+    modpack: String,
     #[serde(default)]
     origin: Option<String>,
+    #[serde(default)]
+    destination: Option<String>,
     #[serde(default)]
     icon: Option<String>,
     #[serde(default)]
@@ -1196,7 +1211,7 @@ pub fn scan_library_with_options(
     }
 
     let mut global_hkx_index: HashMap<String, PathBuf> = HashMap::new();
-    for idx in vfs_order {
+    for &idx in &vfs_order {
         for (k, v) in &pack_hkx_maps[idx] {
             global_hkx_index.entry(k.clone()).or_insert_with(|| v.clone());
         }
@@ -1216,6 +1231,11 @@ pub fn scan_library_with_options(
             .map(|m| m.into_library_info(mo2_filter, enabled_pack_count, disabled_pack_count)),
     };
 
+    let mut pack_logo_inputs: Vec<PackLogoSceneInput> = Vec::new();
+    let mut icon_search_roots: Vec<PathBuf> = Vec::new();
+    for idx in &vfs_order {
+        icon_search_roots.push(pack_roots[*idx].clone());
+    }
     for (pack_index, root_dir) in pack_roots.iter().enumerate() {
         let pack_name = clean_pack_name(root_dir);
         let scenes_dir = root_dir.join("SKSE").join("Plugins").join("OStim").join("scenes");
@@ -1233,6 +1253,7 @@ pub fn scan_library_with_options(
             &animobj_index,
             &schlong_actions,
             &mut lib.scenes,
+            &mut pack_logo_inputs,
         );
 
         lib.packs.push(PackInfo {
@@ -1386,6 +1407,68 @@ pub fn scan_library_with_options(
                 .iter()
                 .flatten()
                 .any(|p| climax_map.get(p).copied().unwrap_or(false));
+        }
+    }
+
+    // Detect each scene's owning animation pack main logo (.dds) across scanned packs & sibling mods
+    {
+        if let Some(em) = extra_mods_root {
+            if em.is_dir() && !icon_search_roots.contains(&em.to_path_buf()) {
+                icon_search_roots.push(em.to_path_buf());
+                if let Ok(rd) = fs::read_dir(em) {
+                    for ent in rd.flatten() {
+                        let p = ent.path();
+                        if p.is_dir()
+                            && p.join("Interface").join("OStim").join("icons").is_dir()
+                            && !icon_search_roots.contains(&p)
+                        {
+                            icon_search_roots.push(p);
+                        }
+                    }
+                }
+            }
+        }
+        let find_icon_dds = |icon_rel: &str| -> Option<PathBuf> {
+            let clean = icon_rel.trim().replace('\\', "/");
+            let trimmed = clean.trim_matches('/');
+            if trimmed.is_empty() {
+                return None;
+            }
+            for root in &icon_search_roots {
+                let mut p = root.join("Interface").join("OStim").join("icons");
+                for seg in trimmed.split('/') {
+                    if !seg.is_empty() {
+                        p.push(seg);
+                    }
+                }
+                let p = append_dds_ext(p);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+            None
+        };
+
+        let resolved_logos =
+            resolve_pack_logo_icons(&pack_logo_inputs, |ic| find_icon_dds(ic).is_some());
+        let mut decoded_cache: HashMap<String, Option<Arc<PackBadgeIcon>>> = HashMap::new();
+        for scene in &mut lib.scenes {
+            let id_l = scene.stem.to_ascii_lowercase();
+            if let Some(icon_key) = resolved_logos.get(&id_l) {
+                let key_low = icon_key.to_ascii_lowercase();
+                let decoded = decoded_cache
+                    .entry(key_low)
+                    .or_insert_with(|| {
+                        let dds_path = find_icon_dds(icon_key)?;
+                        let (w, h, rgba) = dds::read_dds_rgba(&dds_path).ok()?;
+                        PackBadgeIcon::from_rgba(w, h, rgba).map(Arc::new)
+                    })
+                    .clone();
+                if let Some(badge) = decoded {
+                    scene.pack_logo_key = Some(icon_key.clone());
+                    scene.pack_badge = Some(badge);
+                }
+            }
         }
     }
 
@@ -1638,6 +1721,7 @@ fn scan_folder_recursive(
     animobj_index: &AnimObjIndex,
     schlong_actions: &HashSet<String>,
     scenes_out: &mut Vec<SceneRecord>,
+    pack_logo_inputs: &mut Vec<PackLogoSceneInput>,
 ) -> FolderNode {
     let rel_path = dir
         .strip_prefix(scenes_root)
@@ -1685,6 +1769,7 @@ fn scan_folder_recursive(
             animobj_index,
             schlong_actions,
             scenes_out,
+            pack_logo_inputs,
         );
         if !node.scene_indices.is_empty() || !node.subfolders.is_empty() {
             subfolders.push(node);
@@ -1702,6 +1787,7 @@ fn scan_folder_recursive(
             global_hkx_index,
             animobj_index,
             schlong_actions,
+            pack_logo_inputs,
         ) {
             let idx = scenes_out.len();
             scenes_out.push(rec);
@@ -1727,6 +1813,7 @@ fn parse_scene_record(
     global_hkx_index: &HashMap<String, PathBuf>,
     animobj_index: &AnimObjIndex,
     schlong_actions: &HashSet<String>,
+    pack_logo_inputs: &mut Vec<PackLogoSceneInput>,
 ) -> Option<SceneRecord> {
     let raw = fs::read_to_string(json_path).ok()?;
     let scene: RawSceneJson = serde_json::from_str(strip_bom(&raw)).ok()?;
@@ -1735,15 +1822,70 @@ fn parse_scene_record(
         .first()
         .map(|s| s.animation.clone())
         .unwrap_or_default();
-    if anim_base.is_empty() || scene.actors.is_empty() {
-        return None;
-    }
 
     let stem = json_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or(&anim_base)
         .to_string();
+
+    // Feed EVERY parsed JSON (including hubs/idles/transitions) into the pack-logo graph resolver
+    {
+        let is_hub_or_idle = scene.no_random_selection
+            || scene.tags.iter().any(|t| {
+                t.eq_ignore_ascii_case("idle") || t.eq_ignore_ascii_case("hub")
+            })
+            || stem.to_ascii_lowercase().ends_with("hub")
+            || stem.to_ascii_lowercase().ends_with("idle");
+        let mut navs = Vec::with_capacity(scene.navigations.len() + 1);
+        let top_orig = scene.origin.clone().unwrap_or_default();
+        let top_dest = scene.destination.clone().unwrap_or_default();
+        if !top_orig.trim().is_empty() || !top_dest.trim().is_empty() {
+            navs.push(PackLogoNavInput {
+                origin: top_orig,
+                destination: top_dest,
+                icon: scene.icon.clone().unwrap_or_default(),
+                priority: 0,
+            });
+        }
+        for n in &scene.navigations {
+            let origin = n
+                .get("origin")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let destination = n
+                .get("destination")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let icon = n
+                .get("icon")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let priority = n
+                .get("priority")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
+            navs.push(PackLogoNavInput {
+                origin,
+                destination,
+                icon,
+                priority,
+            });
+        }
+        pack_logo_inputs.push(PackLogoSceneInput {
+            id_lower: stem.to_ascii_lowercase(),
+            modpack: scene.modpack.clone(),
+            is_hub_or_idle,
+            navigations: navs,
+        });
+    }
+
+    if anim_base.is_empty() || scene.actors.is_empty() {
+        return None;
+    }
     let rel_dir = json_path
         .parent()
         .and_then(|p| p.strip_prefix(scenes_root).ok())
@@ -1884,6 +2026,8 @@ fn parse_scene_record(
         detected_intent,
         detected_activity,
         detected_secondary_activity,
+        pack_logo_key: None,
+        pack_badge: None,
     })
 }
 
@@ -2102,6 +2246,15 @@ pub fn forge_scene_for_themes(
     // (matching OStim Standalone `Graph/Node.cpp`), so furniture stays in thread-center space.
     let furn_arg = loaded_furn.as_deref().map(|f| (f, [0.0f32; 4]));
 
+    let show_pack = ov
+        .and_then(|o| o.show_pack_badge)
+        .unwrap_or(cfg.include_pack_badge);
+    let pack_badge_arg = if show_pack {
+        scene.pack_badge.as_deref()
+    } else {
+        None
+    };
+
     let mut written = Vec::with_capacity(themes.len());
     for &theme in themes {
         let (rgba, _) = render_skinned_scene_with_props(
@@ -2120,6 +2273,7 @@ pub fn forge_scene_for_themes(
             intent_badge,
             activity_badge,
             secondary_activity_badge,
+            pack_badge_arg,
             cfg.auto_body_focus,
             show_schlong,
         );
@@ -2237,6 +2391,8 @@ mod tests {
             detected_intent: None,
             detected_activity: None,
             detected_secondary_activity: None,
+            pack_logo_key: None,
+            pack_badge: None,
         };
         assert_eq!(
             compute_icon_ref(&scene, MeshTheme::Neon),

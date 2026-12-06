@@ -56,6 +56,7 @@ To make changing `Theme = ...` in `OIconForge.ini` restyle the entire UI automat
 - **`OnDemandWaitMs`** *(default `-1` = auto: `0` ms in `prebake`, `500` ms in `on-demand`)*: In `on-demand` mode, waits briefly while all visible tiles on the opened hub/menu forge in parallel across worker threads so icons appear on the very first open. Set `0` for strictly non-blocking async.
 - **`ForgeAllScenes = true`** *(default)* & **`ReplaceStageSymbolsWithPoses = true`** *(default)*: Forges every non-hub pose scene and shows target-stage pose icons on Next/Back/Climax stage transitions (while keeping Return/hub buttons as symbols).
 - **`SchlongOnlyOnInteraction = true`** *(default)* & **`SchlongScale = 1.3`** *(default)*: Renders auto-detected TNG/SOS male anatomy at `1.3×` scale only on scenes whose OStim actions involve penile interaction.
+- **`IncludeIntentBadge` / `IncludePackBadge` / `IncludeClimaxBadge` / `IncludeMagicBadge` / `IncludeActivityBadge = true`** *(default)*: Independently toggle each corner indicator — including the auto-detected top-right **Animation Pack Logo** badge and bottom-left stacked **Climax + Magic** badges. See [../docs/INDICATORS_GUIDE.md](../docs/INDICATORS_GUIDE.md) for the full visual guide.
 
 ## Output & Caching
 

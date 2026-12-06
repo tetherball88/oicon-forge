@@ -292,8 +292,13 @@ pub fn peek_dds_header(path: &Path) -> Result<(u32, u32, String)> {
 /// Decode a DDS file (`DXT5`/BC3, `DXT1`/BC1, or uncompressed 32-bit RGBA/BGRA) to RGBA8.
 pub fn read_dds_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
     let data = std::fs::read(path).with_context(|| format!("Failed to read DDS {}", path.display()))?;
+    decode_dds_rgba_bytes(&data, &path.display().to_string())
+}
+
+/// Decode raw DDS bytes (`DXT5`/BC3, `DXT1`/BC1, or uncompressed 32-bit RGBA/BGRA) to RGBA8.
+pub fn decode_dds_rgba_bytes(data: &[u8], label: &str) -> Result<(u32, u32, Vec<u8>)> {
     if data.len() < 128 || &data[0..4] != b"DDS " {
-        anyhow::bail!("Invalid DDS header in {}", path.display());
+        anyhow::bail!("Invalid DDS header in {}", label);
     }
     let height = u32::from_le_bytes(data[12..16].try_into()?);
     let width = u32::from_le_bytes(data[16..20].try_into()?);
@@ -305,7 +310,7 @@ pub fn read_dds_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
         let blocks_y = (height + 3) / 4;
         let expected = 128 + (blocks_x * blocks_y * 16) as usize;
         if data.len() < expected {
-            anyhow::bail!("Truncated DXT5 DDS pixel data in {}", path.display());
+            anyhow::bail!("Truncated DXT5 DDS pixel data in {}", label);
         }
 
         let mut rgba = vec![0u8; (width * height * 4) as usize];
@@ -399,7 +404,7 @@ pub fn read_dds_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
         let blocks_y = (height + 3) / 4;
         let expected = 128 + (blocks_x * blocks_y * 8) as usize;
         if data.len() < expected {
-            anyhow::bail!("Truncated DXT1 DDS pixel data in {}", path.display());
+            anyhow::bail!("Truncated DXT1 DDS pixel data in {}", label);
         }
         let mut rgba = vec![0u8; (width * height * 4) as usize];
         let mut off = 128usize;
@@ -472,7 +477,7 @@ pub fn read_dds_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
         if bits == 32 {
             let expected = 128 + (width * height * 4) as usize;
             if data.len() < expected {
-                anyhow::bail!("Truncated 32-bit DDS pixel data in {}", path.display());
+                anyhow::bail!("Truncated 32-bit DDS pixel data in {}", label);
             }
             let extract = |px: u32, mask: u32, default_v: u8| -> u8 {
                 if mask == 0 {
@@ -504,7 +509,7 @@ pub fn read_dds_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
         "Unsupported DDS format (flags=0x{:x}, FourCC={:?}) in {}",
         pf_flags,
         fourcc,
-        path.display()
+        label
     )
 }
 

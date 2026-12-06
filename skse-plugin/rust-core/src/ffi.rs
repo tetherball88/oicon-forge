@@ -56,6 +56,7 @@ pub struct OifConfigC {
     pub include_climax_badge: bool,
     pub include_intent_badge: bool,
     pub include_activity_badge: bool,
+    pub include_pack_badge: bool,
     pub log_cb: OifLogCallback,
 }
 
@@ -192,6 +193,7 @@ pub unsafe extern "C" fn oif_engine_start(
             include_climax_badge: c.include_climax_badge,
             include_intent_badge: c.include_intent_badge,
             include_activity_badge: c.include_activity_badge,
+            include_pack_badge: c.include_pack_badge,
         };
 
         let mut game_anios = Vec::new();

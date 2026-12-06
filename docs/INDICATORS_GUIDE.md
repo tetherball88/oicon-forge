@@ -11,12 +11,12 @@ To make menus readable immediately, **OIconForge** automatically renders small, 
 ```text
 +-------------------------------------+
 | [Top-Left]              [Top-Right] |
-|  Mood / Intent               Magic  |
+|  Mood / Intent           Pack Logo  |
 |                                     |
 |             3D Pose                 |
 |                                     |
-|                   [Right Stacked]   |
-|                    Secondary Act    |
+| [Left Stacked]      [Right Stacked] |
+|  Magic               Secondary Act  |
 | [Bottom-Left]        [Bottom-Right] |
 |  Climax               Primary Act   |
 +-------------------------------------+
@@ -41,27 +41,35 @@ Toggle in `OIconForge.ini`: `IncludeIntentBadge = true`
 
 ---
 
-## 2. Top-Right — Magic / Spellcraft
+## 2. Top-Right — Animation Pack Logo
 
-Automatically detected when a scene carries a `magic` tag.
+Automatically detects which third-party animation pack a scene belongs to and renders that pack's own main hub/entry `.dds` logo in a compact, theme-matched badge in the top-right corner.
 
-Toggle in `OIconForge.ini`: `IncludeMagicBadge = true`
+- **Zero Hardcoding:** Resolved automatically from each pack's `modpack` field, hub-entry navigation graph, and installed `.dds` icon assets (loose or BSA-packed) — so both existing packs (Anubs, Billyy, Leito, Nibbles, OARE, OA3PP, Lovemaking Compendium, OSA, Arrok, Sanguine Seductions, Ballroom Dances, Drago's ETP, etc.) and future packs work automatically.
+- **Theme Integration:** When `ThemeOStimSymbols = true` and a themed version of the pack logo exists for your active style, the themed logo is used automatically.
+- **Clean Omission:** Stock OStim scenes and packs that do not ship a pack logo leave the top-right corner clean.
+
+Toggle in `OIconForge.ini`: `IncludePackBadge = true`
 
 | Indicator | Visual | Meaning | Detection |
 | :--- | :--- | :--- | :--- |
-| **Sparkles** | Violet 4-point star cluster | **Magic / Spellcraft** | Scene JSON `magic` tag |
+| **Pack Emblem / Tile** | Miniaturized pack logo in a theme-matched corner badge | **Owning Animation Pack** | Pack hub/entry `.dds` icon resolved from OStim scene graph |
 
 ---
 
-## 3. Bottom-Left — Climax
+## 3. Bottom-Left (and Stacked Above) — Climax & Magic
 
-Automatically detected directly from the animation's Havok `.hkx` timeline annotations (not just tags or file names).
+Both **Climax** and **Magic** share the bottom-left corner cleanly without overlapping:
 
-Toggle in `OIconForge.ini`: `IncludeClimaxBadge = true`
+- **Climax** sits at the bottom-left slot (`slot 0`), detected directly from the animation's Havok `.hkx` timeline annotations (not just tags or file names).
+- **Magic** sits at the bottom-left slot (`slot 0`) when alone, or stacks cleanly directly **above Climax** (`slot 1`) along the left edge when a scene has both — mirroring the Activity stack on the right edge.
+
+Toggles in `OIconForge.ini`: `IncludeClimaxBadge = true`, `IncludeMagicBadge = true`
 
 | Indicator | Visual | Meaning | Detection |
 | :--- | :--- | :--- | :--- |
 | **Sunburst Pill** | Rose-magenta 8-ray radiant burst pill | **Climax Stage** | `OStimClimax` annotation inside `.hkx` |
+| **Sparkles Pill** | Violet 4-point star cluster pill | **Magic / Spellcraft** | Scene or actor JSON `magic` / `magick` tag |
 
 ---
 
@@ -87,14 +95,14 @@ Toggle in `OIconForge.ini`: `IncludeActivityBadge = true`
 
 When a scene combines two distinct activities (for example, **Vaginal + Blowjob** in a threesome/spitroast, or **Vaginal + Vampire Bite**):
 - The **primary** activity sits in the **bottom-right** corner (`DP > Anal > Vaginal > Deepthroat > Blowjob > Footjob > Grinding > Cumshot > Vampire Bite`).
-- The **secondary** distinct activity stacks cleanly directly **above it** along the right edge (`Vampire Bite > Cumshot > Deepthroat > Blowjob > Footjob > Anal > Vaginal > Grinding`), keeping the bottom-left corner free for the **Climax** badge.
+- The **secondary** distinct activity stacks cleanly directly **above it** along the right edge (`Vampire Bite > Cumshot > Deepthroat > Blowjob > Footjob > Anal > Vaginal > Grinding`), symmetrically opposite the **Climax / Magic** stack on the bottom-left.
 
 ---
 
 ## Turning Indicators On/Off or Overriding Per Scene
 
 ### Global Settings (`SKSE\Plugins\OIconForge.ini`)
-All four indicator groups can be toggled independently under `[Rendering]`:
+All five indicator toggles can be turned on or off independently under `[Rendering]`:
 
 ```ini
 [Rendering]
@@ -102,9 +110,10 @@ IncludeMagicBadge = true
 IncludeClimaxBadge = true
 IncludeIntentBadge = true
 IncludeActivityBadge = true
+IncludePackBadge = true
 ```
 
 Changing any toggle automatically invalidates the affected cache fingerprint on next Skyrim launch so icons regenerate cleanly with your preference.
 
 ### Per-Scene Overrides (OIconForge Studio)
-In **OIconForge Studio (`oiconforge.exe`)**, animation authors can force any indicator **Auto**, **Off**, or a specific badge per scene and save it into the pack's `SKSE/Plugins/OIconForge/overrides/<Pack>.json` file, which `OIconForge.dll` respects automatically in-game.
+In **OIconForge Studio (`oiconforge.exe`)**, animation authors can force any indicator **Auto**, **Off**, or a specific badge per scene (including the **Pack Logo** badge) and save it into the pack's `SKSE/Plugins/OIconForge/overrides/<Pack>.json` file, which `OIconForge.dll` respects automatically in-game.

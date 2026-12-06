@@ -287,8 +287,8 @@ export function SettingsModal({
             className="accent-violet-400 w-4 h-4 rounded"
           />
           <span className="text-xs text-slate-200">
-            Stamp top-right magic sparkles badge on scenes tagged{" "}
-            <code className="text-violet-300">magic</code> /{" "}
+            Stamp bottom-left magic sparkles badge (stacks above Climax) on
+            scenes tagged <code className="text-violet-300">magic</code> /{" "}
             <code className="text-violet-300">magick</code>
           </span>
         </label>
@@ -355,6 +355,24 @@ export function SettingsModal({
             <code className="text-indigo-300">DT</code>,{" "}
             <code className="text-lime-300">FJ</code>,{" "}
             <code className="text-teal-300">GR</code>, Cumshot, Vampire Bite)
+          </span>
+        </label>
+
+        <label className="flex items-center gap-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={draft.include_pack_badge}
+            onChange={(e) =>
+              setDraft((d) => ({
+                ...d,
+                include_pack_badge: e.target.checked,
+              }))
+            }
+            className="accent-sky-400 w-4 h-4 rounded"
+          />
+          <span className="text-xs text-slate-200">
+            Stamp top-right animation pack logo badge (auto-detected from each
+            pack's main hub icon)
           </span>
         </label>
 

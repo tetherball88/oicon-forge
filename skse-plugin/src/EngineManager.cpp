@@ -68,6 +68,7 @@ bool EngineManager::Start(const PluginConfig& cfg, const LoadedAssets& assets) {
     cCfg.include_climax_badge = cfg.includeClimaxBadge;
     cCfg.include_intent_badge = cfg.includeIntentBadge;
     cCfg.include_activity_badge = cfg.includeActivityBadge;
+    cCfg.include_pack_badge = cfg.includePackBadge;
     cCfg.log_cb = &RustLogBridge;
 
     OifAssetsC cAssets{};

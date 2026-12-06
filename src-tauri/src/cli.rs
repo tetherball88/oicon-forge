@@ -123,6 +123,8 @@ enum Command {
         #[arg(long, default_value_t = false)]
         no_activity_badge: bool,
         #[arg(long, default_value_t = false)]
+        no_pack_badge: bool,
+        #[arg(long, default_value_t = false)]
         full_body: bool,
         #[arg(long, default_value_t = false)]
         export_png: bool,
@@ -431,6 +433,7 @@ fn main() -> Result<()> {
             no_climax_badge,
             no_intent_badge,
             no_activity_badge,
+            no_pack_badge,
             full_body,
             export_png,
             first_scenes_only,
@@ -499,6 +502,7 @@ fn main() -> Result<()> {
                 include_climax_badge: !no_climax_badge,
                 include_intent_badge: !no_intent_badge,
                 include_activity_badge: !no_activity_badge,
+                include_pack_badge: !no_pack_badge,
                 auto_body_focus: !full_body,
                 first_scenes_only: eff_first_only,
                 mo2_mod_filter: eff_mo2_filter,

@@ -294,6 +294,606 @@ impl ActivityBadgeOverride {
     }
 }
 
+/// Pre-decoded animation pack logo rendered inside the top-right Pack Badge corner pill.
+#[derive(Debug, Clone)]
+pub struct PackBadgeIcon {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    /// Tight non-transparent source rectangle `(min_x, min_y, crop_w, crop_h)` in pixels.
+    pub crop: (u32, u32, u32, u32),
+    /// True when the logo fills its square tile opaquely (e.g. `OARE/oare.dds`), false for transparent emblems.
+    pub is_opaque_tile: bool,
+    /// Stable FNV-1a 64-bit fingerprint for cache invalidation.
+    pub hash: u64,
+}
+
+impl PackBadgeIcon {
+    pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
+        let total = (width as usize).checked_mul(height as usize)?;
+        if total == 0 || rgba.len() < total * 4 {
+            return None;
+        }
+
+        let mut min_x = width;
+        let mut min_y = height;
+        let mut max_x = 0u32;
+        let mut max_y = 0u32;
+        let mut opaque_count = 0usize;
+        let mut visible_count = 0usize;
+
+        for y in 0..height {
+            let row = (y * width) as usize;
+            for x in 0..width {
+                let a = rgba[(row + x as usize) * 4 + 3];
+                if a > 20 {
+                    visible_count += 1;
+                    if x < min_x {
+                        min_x = x;
+                    }
+                    if x > max_x {
+                        max_x = x;
+                    }
+                    if y < min_y {
+                        min_y = y;
+                    }
+                    if y > max_y {
+                        max_y = y;
+                    }
+                }
+                if a > 200 {
+                    opaque_count += 1;
+                }
+            }
+        }
+        if visible_count == 0 || max_x < min_x || max_y < min_y {
+            return None;
+        }
+
+        let is_opaque_tile = (opaque_count as f32) / (total as f32) > 0.88;
+        let crop = if is_opaque_tile {
+            (0, 0, width, height)
+        } else {
+            (min_x, min_y, max_x - min_x + 1, max_y - min_y + 1)
+        };
+
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for &b in &width.to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        for &b in &height.to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        for &b in rgba.iter().step_by(4) {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+
+        Some(Self {
+            width,
+            height,
+            rgba,
+            crop,
+            is_opaque_tile,
+            hash: h,
+        })
+    }
+
+    #[inline]
+    fn sample_premul(&self, sx: f32, sy: f32) -> [f32; 4] {
+        let max_x = (self.width - 1) as f32;
+        let max_y = (self.height - 1) as f32;
+        let cx = sx.clamp(0.0, max_x);
+        let cy = sy.clamp(0.0, max_y);
+        let x0 = cx.floor() as u32;
+        let y0 = cy.floor() as u32;
+        let x1 = (x0 + 1).min(self.width - 1);
+        let y1 = (y0 + 1).min(self.height - 1);
+        let fx = cx - x0 as f32;
+        let fy = cy - y0 as f32;
+
+        let fetch = |x: u32, y: u32| -> [f32; 4] {
+            let idx = ((y * self.width + x) * 4) as usize;
+            let a = self.rgba[idx + 3] as f32 / 255.0;
+            [
+                (self.rgba[idx] as f32 / 255.0) * a,
+                (self.rgba[idx + 1] as f32 / 255.0) * a,
+                (self.rgba[idx + 2] as f32 / 255.0) * a,
+                a,
+            ]
+        };
+
+        let p00 = fetch(x0, y0);
+        let p10 = fetch(x1, y0);
+        let p01 = fetch(x0, y1);
+        let p11 = fetch(x1, y1);
+
+        let mut out = [0.0f32; 4];
+        for c in 0..4 {
+            let top = p00[c] * (1.0 - fx) + p10[c] * fx;
+            let bot = p01[c] * (1.0 - fx) + p11[c] * fx;
+            out[c] = top * (1.0 - fy) + bot * fy;
+        }
+        out
+    }
+}
+
+/// Lightweight navigation edge passed to `resolve_pack_logo_icons` (shared by SKSE runtime & Desktop Studio).
+#[derive(Debug, Clone)]
+pub struct PackLogoNavInput {
+    pub origin: String,
+    pub destination: String,
+    pub icon: String,
+    pub priority: i32,
+}
+
+/// Lightweight scene descriptor passed to `resolve_pack_logo_icons` (shared by SKSE runtime & Desktop Studio).
+#[derive(Debug, Clone)]
+pub struct PackLogoSceneInput {
+    pub id_lower: String,
+    pub modpack: String,
+    pub is_hub_or_idle: bool,
+    pub navigations: Vec<PackLogoNavInput>,
+}
+
+fn normalize_pack_icon_rel(raw: &str) -> String {
+    let mut s = raw.trim().replace('\\', "/");
+    while s.starts_with('/') {
+        s.remove(0);
+    }
+    while s.ends_with('/') {
+        s.pop();
+    }
+    if s.len() > 4 && s[s.len() - 4..].eq_ignore_ascii_case(".dds") {
+        s.truncate(s.len() - 4);
+    }
+    s
+}
+
+fn is_return_nav_icon(icon_low: &str) -> bool {
+    let stem = icon_low.rsplit('/').next().unwrap_or(icon_low);
+    stem.contains("return")
+}
+
+fn is_stock_ostim_modpack(mp_low: &str) -> bool {
+    matches!(
+        mp_low,
+        "ostim" | "ostim standalone" | "ostim community resource"
+    )
+}
+
+fn is_stock_ostim_root_hub(id_low: &str) -> bool {
+    id_low.starts_with("ostim")
+}
+
+/// Returns true if an icon path looks like a genuine animation pack / hub logo
+/// (excluding stock OStim category icons, returns, placeholders, and auto-generated icons).
+pub fn is_pack_logo_candidate(icon_rel: &str) -> bool {
+    let norm = normalize_pack_icon_rel(icon_rel);
+    if norm.is_empty() {
+        return false;
+    }
+    let low = norm.to_ascii_lowercase();
+    if low.starts_with("oiconforge/auto/")
+        || (low.starts_with("oiconforge/") && low.contains("/ostim/"))
+    {
+        return false;
+    }
+    let parts: Vec<&str> = low.split('/').collect();
+    if parts.len() >= 2 && parts[0] == "ostim" {
+        if matches!(
+            parts[1],
+            "symbols"
+                | "sexual"
+                | "sensual"
+                | "positional"
+                | "detail"
+                | "action"
+                | "clothes"
+                | "objects"
+        ) {
+            return false;
+        }
+    }
+    if parts.len() >= 3 && parts[1] == "idles" {
+        return false;
+    }
+    let stem = parts.last().copied().unwrap_or("");
+    if stem.is_empty()
+        || stem.contains("return")
+        || stem.contains("placeholder")
+        || stem.starts_with("gender_")
+        || stem.starts_with("gradient_")
+        || stem.starts_with("arrow_")
+        || stem.starts_with("meter_")
+    {
+        return false;
+    }
+    true
+}
+
+fn same_modpack_family(a: &str, b: &str) -> bool {
+    let ca: String = a.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let cb: String = b.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if ca.is_empty() || cb.is_empty() {
+        return false;
+    }
+    if ca == cb {
+        return true;
+    }
+    ca.len().min(cb.len()) >= 4 && (ca.contains(&cb) || cb.contains(&ca))
+}
+
+fn distinct_pack_family_count(mps: &std::collections::HashSet<String>) -> usize {
+    let items: Vec<&str> = mps.iter().map(|s| s.as_str()).collect();
+    let n = items.len();
+    if n <= 1 {
+        return n;
+    }
+    let mut visited = vec![false; n];
+    let mut families = 0usize;
+    for i in 0..n {
+        if visited[i] {
+            continue;
+        }
+        families += 1;
+        let mut stack = vec![i];
+        visited[i] = true;
+        while let Some(cur) = stack.pop() {
+            for j in 0..n {
+                if !visited[j] && same_modpack_family(items[cur], items[j]) {
+                    visited[j] = true;
+                    stack.push(j);
+                }
+            }
+        }
+    }
+    families
+}
+
+fn icon_matches_modpack_name(icon_low: &str, mp_low: &str) -> bool {
+    if mp_low.is_empty() {
+        return false;
+    }
+    let parts: Vec<&str> = icon_low.split('/').collect();
+    let raw_stem = parts.last().copied().unwrap_or("");
+    let stem = raw_stem
+        .trim_end_matches("_pack")
+        .trim_end_matches("_logo")
+        .trim_end_matches("_hub")
+        .trim_end_matches("_icon")
+        .trim_end_matches("pack");
+    let stem_clean: String = stem.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let stem_alpha = stem_clean.trim_end_matches(|c: char| c.is_ascii_digit());
+    let folder_clean: String = if parts.len() >= 2 && parts[0] != "ostim" && parts[0] != "oiconforge"
+    {
+        parts[0]
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect()
+    } else {
+        String::new()
+    };
+
+    let mp_compact: String = mp_low
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let words: Vec<String> = mp_low
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_string())
+        .collect();
+    let initials_all: String = words.iter().filter_map(|w| w.chars().next()).collect();
+    let initials_content: String = words
+        .iter()
+        .filter(|w| !matches!(w.as_str(), "and" | "for" | "of" | "the" | "to" | "in"))
+        .filter_map(|w| w.chars().next())
+        .collect();
+
+    let token_matches = |tok: &str| -> bool {
+        if tok.len() < 2 {
+            return false;
+        }
+        if tok == initials_all || tok == initials_content {
+            return true;
+        }
+        if tok.len() >= 3 {
+            if mp_compact.contains(tok) || (mp_compact.len() >= 3 && tok.contains(&mp_compact)) {
+                return true;
+            }
+            for w in &words {
+                if w.len() >= 3 && (w.starts_with(tok) || tok.starts_with(w.as_str())) {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+
+    token_matches(&stem_clean)
+        || (stem_alpha != stem_clean.as_str() && token_matches(stem_alpha))
+        || token_matches(&folder_clean)
+}
+
+/// Automatically detect each scene's owning animation pack main logo icon (`scene_id_lower -> icon_rel`)
+/// purely from the OStim scene graph (`modpack` + hub-entry navigations + parent ancestry) without
+/// hardcoding any pack names.
+pub fn resolve_pack_logo_icons<F>(
+    scenes: &[PackLogoSceneInput],
+    icon_exists: F,
+) -> HashMap<String, String>
+where
+    F: Fn(&str) -> bool,
+{
+    use std::collections::{HashSet, VecDeque};
+
+    let mut exists_cache: HashMap<String, bool> = HashMap::new();
+    let mut check_exists = |norm: &str| -> bool {
+        let low = norm.to_ascii_lowercase();
+        if let Some(&v) = exists_cache.get(&low) {
+            return v;
+        }
+        let ok = icon_exists(norm);
+        exists_cache.insert(low, ok);
+        ok
+    };
+
+    let mut icon_canon: HashMap<String, String> = HashMap::new();
+    let mut scene_modpack: HashMap<String, String> = HashMap::with_capacity(scenes.len());
+    let mut scene_is_hub: HashMap<String, bool> = HashMap::with_capacity(scenes.len());
+    for sc in scenes {
+        scene_modpack.insert(sc.id_lower.clone(), sc.modpack.trim().to_ascii_lowercase());
+        scene_is_hub.insert(sc.id_lower.clone(), sc.is_hub_or_idle);
+    }
+
+    let mut parents: HashMap<String, Vec<String>> = HashMap::new();
+    let mut scene_entry_icons: HashMap<String, Vec<String>> = HashMap::new();
+    let mut modpack_votes: HashMap<String, HashMap<String, usize>> = HashMap::new();
+    let mut icon_modpacks: HashMap<String, HashSet<String>> = HashMap::new();
+
+    for sc in scenes {
+        let mp_low = scene_modpack
+            .get(&sc.id_lower)
+            .map(|s| s.as_str())
+            .unwrap_or("");
+        let is_stock_mp = is_stock_ostim_modpack(mp_low);
+
+        for nav in &sc.navigations {
+            let orig_low = nav.origin.trim().to_ascii_lowercase();
+            let dest_low = nav.destination.trim().to_ascii_lowercase();
+            let norm_ic = normalize_pack_icon_rel(&nav.icon);
+            let ic_low = norm_ic.to_ascii_lowercase();
+
+            if !orig_low.is_empty() && dest_low.is_empty() {
+                parents
+                    .entry(sc.id_lower.clone())
+                    .or_default()
+                    .push(orig_low.clone());
+                let from_stock = is_stock_ostim_root_hub(&orig_low);
+                if (sc.is_hub_or_idle || from_stock || icon_matches_modpack_name(&ic_low, mp_low))
+                    && is_pack_logo_candidate(&norm_ic)
+                    && check_exists(&norm_ic)
+                {
+                    icon_canon.entry(ic_low.clone()).or_insert(norm_ic);
+                    let entry_vec = scene_entry_icons.entry(sc.id_lower.clone()).or_default();
+                    if !entry_vec.contains(&ic_low) {
+                        entry_vec.push(ic_low.clone());
+                    }
+                    if !mp_low.is_empty() && !is_stock_mp {
+                        let weight = if sc.is_hub_or_idle || from_stock { 4 } else { 1 };
+                        *modpack_votes
+                            .entry(mp_low.to_string())
+                            .or_default()
+                            .entry(ic_low.clone())
+                            .or_insert(0) += weight;
+                        icon_modpacks
+                            .entry(ic_low)
+                            .or_default()
+                            .insert(mp_low.to_string());
+                    }
+                }
+            } else if !orig_low.is_empty() && !dest_low.is_empty() {
+                // Transition-scene shortcut (origin -> self -> destination) or pure addon nav-patch JSON
+                // (`modpack == ""`, origin -> destination directly, e.g. DrG_ETPaddon.json)
+                if nav.priority >= -500 && !is_return_nav_icon(&ic_low) {
+                    if !mp_low.is_empty() {
+                        parents
+                            .entry(sc.id_lower.clone())
+                            .or_default()
+                            .push(orig_low.clone());
+                        parents
+                            .entry(dest_low.clone())
+                            .or_default()
+                            .push(sc.id_lower.clone());
+                    } else {
+                        parents
+                            .entry(dest_low.clone())
+                            .or_default()
+                            .push(orig_low.clone());
+                    }
+
+                    let dest_mp = scene_modpack
+                        .get(&dest_low)
+                        .map(|s| s.as_str())
+                        .unwrap_or("");
+                    let eff_mp = if !mp_low.is_empty() { mp_low } else { dest_mp };
+                    let dest_hub = scene_is_hub.get(&dest_low).copied().unwrap_or(false);
+                    let from_stock = is_stock_ostim_root_hub(&orig_low);
+
+                    if (sc.is_hub_or_idle
+                        || dest_hub
+                        || from_stock
+                        || icon_matches_modpack_name(&ic_low, eff_mp))
+                        && is_pack_logo_candidate(&norm_ic)
+                        && check_exists(&norm_ic)
+                    {
+                        icon_canon.entry(ic_low.clone()).or_insert(norm_ic);
+                        let dest_vec = scene_entry_icons.entry(dest_low.clone()).or_default();
+                        if !dest_vec.contains(&ic_low) {
+                            dest_vec.push(ic_low.clone());
+                        }
+                        if !mp_low.is_empty() {
+                            let self_vec =
+                                scene_entry_icons.entry(sc.id_lower.clone()).or_default();
+                            if !self_vec.contains(&ic_low) {
+                                self_vec.push(ic_low.clone());
+                            }
+                        }
+                        if !eff_mp.is_empty() && !is_stock_ostim_modpack(eff_mp) {
+                            let weight = if sc.is_hub_or_idle || dest_hub || from_stock {
+                                4
+                            } else {
+                                1
+                            };
+                            *modpack_votes
+                                .entry(eff_mp.to_string())
+                                .or_default()
+                                .entry(ic_low.clone())
+                                .or_insert(0) += weight;
+                            icon_modpacks
+                                .entry(ic_low)
+                                .or_default()
+                                .insert(eff_mp.to_string());
+                        }
+                    }
+                }
+            } else if !dest_low.is_empty()
+                && orig_low.is_empty()
+                && nav.priority >= -500
+                && !is_return_nav_icon(&ic_low)
+            {
+                parents
+                    .entry(dest_low)
+                    .or_default()
+                    .push(sc.id_lower.clone());
+            }
+        }
+    }
+
+    let icon_family_counts: HashMap<String, usize> = icon_modpacks
+        .iter()
+        .map(|(k, v)| (k.clone(), distinct_pack_family_count(v)))
+        .collect();
+
+    // Score and pick the single canonical main logo per modpack
+    let mut modpack_logo: HashMap<String, String> = HashMap::new();
+    for (mp_low, votes) in &modpack_votes {
+        let mut best: Option<(usize, &str)> = None;
+        for (ic_low, &v) in votes {
+            let family_count = icon_family_counts.get(ic_low).copied().unwrap_or(0);
+            let name_match = icon_matches_modpack_name(ic_low, mp_low);
+            if family_count >= 2 && !name_match {
+                // Shared multi-pack wrapper hub icon (e.g. OStim/tt_pack) is never a pack's own logo
+                continue;
+            }
+            let score = (if family_count <= 1 { 1000 } else { 0 })
+                + (if name_match { 500 } else { 0 })
+                + v;
+            let replace = match best {
+                None => true,
+                Some((bs, bi)) => score > bs || (score == bs && ic_low.as_str() < bi),
+            };
+            if replace {
+                best = Some((score, ic_low.as_str()));
+            }
+        }
+        if let Some((_, best_ic)) = best {
+            modpack_logo.insert(mp_low.clone(), best_ic.to_string());
+        }
+    }
+
+    // Resolve each scene: nearest non-shared pack-logo hub ancestor -> fallback to modpack canonical logo
+    let mut out = HashMap::new();
+    for sc in scenes {
+        let mp_low = scene_modpack
+            .get(&sc.id_lower)
+            .map(|s| s.as_str())
+            .unwrap_or("");
+        if is_stock_ostim_modpack(mp_low) {
+            continue;
+        }
+
+        let mp_canonical = modpack_logo.get(mp_low).map(|s| s.as_str());
+        let mut resolved: Option<String> = None;
+
+        // Upward BFS from scene's parents to find the closest pack-logo hub ancestor (max 6 hops)
+        let mut visited: HashSet<&str> = HashSet::new();
+        visited.insert(sc.id_lower.as_str());
+        let mut queue: VecDeque<(&str, u8)> = VecDeque::new();
+        if let Some(ps) = parents.get(&sc.id_lower) {
+            for p in ps {
+                if !is_stock_ostim_root_hub(p) && visited.insert(p.as_str()) {
+                    queue.push_back((p.as_str(), 1));
+                }
+            }
+        }
+        while let Some((node, depth)) = queue.pop_front() {
+            if let Some(ics) = scene_entry_icons.get(node) {
+                // Prefer an entry icon matching our modpack's canonical logo, else any pack-unique logo on this hub
+                if let Some(canon) = mp_canonical {
+                    if ics.iter().any(|x| x == canon) {
+                        resolved = Some(canon.to_string());
+                        break;
+                    }
+                }
+                if let Some(unique_ic) = ics.iter().find(|ic| {
+                    let families = icon_family_counts.get(*ic).copied().unwrap_or(0);
+                    families <= 1
+                        && (mp_low.is_empty()
+                            || icon_matches_modpack_name(ic, mp_low)
+                            || mp_canonical.is_none())
+                }) {
+                    resolved = Some(unique_ic.clone());
+                    break;
+                }
+            }
+            if depth < 6 {
+                if let Some(ps) = parents.get(node) {
+                    for p in ps {
+                        if !is_stock_ostim_root_hub(p) && visited.insert(p.as_str()) {
+                            queue.push_back((p.as_str(), depth + 1));
+                        }
+                    }
+                }
+            }
+        }
+
+        if resolved.is_none() {
+            if let Some(canon) = mp_canonical {
+                resolved = Some(canon.to_string());
+            } else if !mp_low.is_empty() {
+                // Fallback to spelling-variant modpack in the same family (e.g. "Lovemaking Compendium" / "Moon Lovemaking Compendium")
+                let mut fam_match: Option<(&str, &str)> = None;
+                for (other_mp, ic) in &modpack_logo {
+                    if same_modpack_family(mp_low, other_mp) {
+                        let replace = match fam_match {
+                            None => true,
+                            Some((om, _)) => other_mp.as_str() < om,
+                        };
+                        if replace {
+                            fam_match = Some((other_mp.as_str(), ic.as_str()));
+                        }
+                    }
+                }
+                if let Some((_, ic)) = fam_match {
+                    resolved = Some(ic.to_string());
+                }
+            }
+        }
+
+        if let Some(ic_low) = resolved {
+            if let Some(orig_case) = icon_canon.get(&ic_low) {
+                out.insert(sc.id_lower.clone(), orig_case.clone());
+            }
+        }
+    }
+
+    out
+}
+
 fn is_false(b: &bool) -> bool {
     !*b
 }
@@ -2014,15 +2614,16 @@ pub fn render_skinned_scene_ex(
         None,
         None,
         None,
+        None,
         true,
         true,
     )
 }
 
 /// Full renderer supporting interactive camera overrides, fast 1x-SS previews, AnimObject props,
-/// optional in-game Skyrim furniture (`(mesh, scene_offset)`), top-right magic sparkles badge,
-/// bottom-left climax badge (from HKX `OStimClimax` annotation), top-left OStimNet intent badge,
-/// right-stacked primary/secondary activity badges, body-focused Auto Camera framing (`auto_body_focus`),
+/// optional in-game Skyrim furniture (`(mesh, scene_offset)`), bottom-left stacked Climax + Magic
+/// badges, top-left OStimNet intent badge, top-right Animation Pack logo badge, right-stacked
+/// primary/secondary activity badges, body-focused Auto Camera framing (`auto_body_focus`),
 /// and per-scene schlong visibility (`show_schlong`).
 /// Each item in `extra_props` is `(&AnimObjectMesh, owner_actor_idx)`.
 #[allow(clippy::too_many_arguments)]
@@ -2042,6 +2643,7 @@ pub fn render_skinned_scene_with_props(
     intent_badge: Option<IntentBadge>,
     activity_badge: Option<ActivityBadge>,
     secondary_activity_badge: Option<ActivityBadge>,
+    pack_badge: Option<&PackBadgeIcon>,
     auto_body_focus: bool,
     show_schlong: bool,
 ) -> (Vec<u8>, CameraOverride) {
@@ -2062,6 +2664,7 @@ pub fn render_skinned_scene_with_props(
         intent_badge,
         activity_badge,
         secondary_activity_badge,
+        pack_badge,
         auto_body_focus,
         show_schlong,
     );
@@ -2090,6 +2693,7 @@ pub fn render_skinned_scene_with_props_and_world_camera(
     intent_badge: Option<IntentBadge>,
     activity_badge: Option<ActivityBadge>,
     secondary_activity_badge: Option<ActivityBadge>,
+    pack_badge: Option<&PackBadgeIcon>,
     auto_body_focus: bool,
     show_schlong: bool,
 ) -> (Vec<u8>, CameraOverride, Option<WorldCamera>) {
@@ -2396,26 +3000,32 @@ pub fn render_skinned_scene_with_props_and_world_camera(
         }
     }
 
-    if show_magic_badge && theme != MeshTheme::Shaded {
-        draw_magic_sparkles_badge(&mut hi_rgba, w, h, theme);
-    }
-    if show_climax_badge && theme != MeshTheme::Shaded {
-        draw_climax_badge(&mut hi_rgba, w, h, theme);
-    }
-    if let Some(intent) = intent_badge {
-        if theme != MeshTheme::Shaded {
+    if theme != MeshTheme::Shaded {
+        // Top-left: Mood / Intent
+        if let Some(intent) = intent_badge {
             draw_intent_badge(&mut hi_rgba, w, h, theme, intent);
         }
-    }
-    if let Some(activity) = activity_badge {
-        if theme != MeshTheme::Shaded {
+        // Top-right: Animation Pack logo badge
+        if let Some(pack_icon) = pack_badge {
+            draw_pack_badge(&mut hi_rgba, w, h, theme, pack_icon);
+        }
+        // Bottom-left (stacked): Climax at slot 0; Magic at slot 0 (or slot 1 above Climax)
+        if show_climax_badge {
+            draw_climax_badge(&mut hi_rgba, w, h, theme);
+        }
+        if show_magic_badge {
+            let magic_slot = if show_climax_badge { 1 } else { 0 };
+            draw_magic_sparkles_badge(&mut hi_rgba, w, h, theme, magic_slot);
+        }
+        // Bottom-right (stacked): Primary Activity at slot 0; Secondary Activity at slot 1
+        if let Some(activity) = activity_badge {
             draw_activity_badge(&mut hi_rgba, w, h, theme, activity, 0);
         }
-    }
-    if let Some(sec_activity) = secondary_activity_badge {
-        if theme != MeshTheme::Shaded && Some(sec_activity) != activity_badge {
-            let slot = if activity_badge.is_some() { 1 } else { 0 };
-            draw_activity_badge(&mut hi_rgba, w, h, theme, sec_activity, slot);
+        if let Some(sec_activity) = secondary_activity_badge {
+            if Some(sec_activity) != activity_badge {
+                let slot = if activity_badge.is_some() { 1 } else { 0 };
+                draw_activity_badge(&mut hi_rgba, w, h, theme, sec_activity, slot);
+            }
         }
     }
 
@@ -2821,178 +3431,409 @@ fn smoothstep01(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Composite a crisp, supersampled 3-star 4-point magic sparkles cluster into the top-right
-/// corner of `hi_rgba`, styled to harmonize with each icon theme.
-fn draw_magic_sparkles_badge(hi_rgba: &mut [[f32; 4]], w: usize, h: usize, theme: MeshTheme) {
+/// Composite a crisp, supersampled 3-star 4-point magic sparkles pill into the bottom-left
+/// corner of `hi_rgba` (`slot_index == 0` at bottom-left; `slot_index == 1` stacked cleanly
+/// above the Climax badge along the left edge), mirroring the right-side stacked Activity pills.
+fn draw_magic_sparkles_badge(
+    hi_rgba: &mut [[f32; 4]],
+    w: usize,
+    h: usize,
+    theme: MeshTheme,
+    slot_index: usize,
+) {
     let wf = w as f32;
     let hf = h as f32;
+    let aa = (wf * 0.0024).max(1.0);
+    // Arcane amethyst-violet accent harmonized across all 6 themes
+    let accent = [0.76f32, 0.50, 1.00];
+    let neon_glow = [0.62f32, 0.28, 1.00];
+    let parch_ink = [0.36f32, 0.16, 0.48];
 
-    // Crisp 3-star sparkle cluster tucked cleanly into the top-right safe area
-    // (clears OStim's ~2px tile border while leaving headroom above tall/floating actors)
+    // Exact match to draw_climax_badge so Climax (slot 0) + Magic (slot 1) stack flush on the left edge
+    let box_hx = 0.090 * wf;
+    let box_hy_norm = 0.078f32;
+    let box_hy = box_hy_norm * hf;
+    let corner_r = 0.036 * wf;
+    let cx = 0.138 * wf;
+    let cy_norm = if slot_index == 0 {
+        0.872
+    } else {
+        0.764 - box_hy_norm
+    };
+    let cy = cy_norm * hf;
+    let border_w = 0.011 * wf;
+
+    // 3-star 4-point sparkle cluster nestled cleanly inside the rounded pill
     let stars: [(f32, f32, f32); 3] = [
-        (0.866 * wf, 0.138 * hf, 0.076 * wf), // Primary 4-point star
-        (0.768 * wf, 0.094 * hf, 0.040 * wf), // Upper-left medium star
-        (0.794 * wf, 0.206 * hf, 0.030 * wf), // Lower-left accent star
+        (cx + 0.018 * wf, cy + 0.004 * hf, 0.056 * wf), // Primary 4-point star
+        (cx - 0.036 * wf, cy - 0.024 * hf, 0.029 * wf), // Upper-left medium star
+        (cx - 0.026 * wf, cy + 0.034 * hf, 0.021 * wf), // Lower-left accent star
     ];
 
-    // Wide margin so Neon/Gold outer glow fades smoothly to zero with no box-clip seam
-    let x0 = ((0.55 * wf).floor() as isize).max(0) as usize;
-    let x1 = w - 1;
-    let y0 = 0usize;
-    let y1 = ((0.42 * hf).ceil() as isize).min((h - 1) as isize) as usize;
-
-    let aa = (wf * 0.0024).max(1.0);
+    let x0 = ((cx - box_hx - 0.12 * wf).floor() as isize).max(0) as usize;
+    let x1 = ((cx + box_hx + 0.12 * wf).ceil() as isize).min((w - 1) as isize) as usize;
+    let y0 = ((cy - box_hy - 0.12 * hf).floor() as isize).max(0) as usize;
+    let y1 = ((cy + box_hy + 0.12 * hf).ceil() as isize).min((h - 1) as isize) as usize;
 
     for py in y0..=y1 {
         let fy = py as f32 + 0.5;
+        let dy = cy - fy; // +dy is UP
         let row = py * w;
         for px in x0..=x1 {
             let fx = px as f32 + 0.5;
-            let mut d = f32::MAX;
+            let dx = fx - cx;
+
+            let d_pill = sdf_rounded_box(dx, dy, box_hx, box_hy, corner_r);
+            let mut d_glyph = f32::MAX;
             let mut nearest_r = stars[0].2;
             let mut nearest_dy = 0.0f32;
-            for &(cx, cy, r) in &stars {
-                let sd = sdf_sparkle_4pt(fx - cx, fy - cy, r);
-                if sd < d {
-                    d = sd;
-                    nearest_r = r;
-                    nearest_dy = (fy - cy) / r;
+            for &(sx, sy, sr) in &stars {
+                let sd = sdf_sparkle_4pt(fx - sx, fy - sy, sr);
+                if sd < d_glyph {
+                    d_glyph = sd;
+                    nearest_r = sr;
+                    nearest_dy = (fy - sy) / sr;
                 }
             }
 
             let idx = row + px;
             let mut col = [hi_rgba[idx][0], hi_rgba[idx][1], hi_rgba[idx][2]];
+
+            let pill_fill = 1.0 - smoothstep01(-aa, aa, d_pill);
+            let pill_rim =
+                1.0 - smoothstep01(-aa, aa, (d_pill + border_w * 0.5).abs() - border_w * 0.5);
+            let glyph_cov = 1.0 - smoothstep01(-aa, aa, d_glyph);
             let vt = ((nearest_dy + 1.0) * 0.5).clamp(0.0, 1.0);
-            let inner_core = smoothstep01(0.0, -nearest_r * 0.28, d);
+            let inner_core = smoothstep01(0.0, -nearest_r * 0.30, d_glyph);
 
             match theme {
-                MeshTheme::Ostim => {
-                    // Subtle arcane violet aura + crisp black silhouette outline + luminous lavender-cyan fill
-                    let halo = (-d.max(0.0) / (0.024 * wf)).exp() * 0.24;
-                    col[0] = (col[0] + halo * 0.65).clamp(0.0, 1.0);
-                    col[1] = (col[1] + halo * 0.45).clamp(0.0, 1.0);
-                    col[2] = (col[2] + halo * 1.00).clamp(0.0, 1.0);
-
-                    let stroke = 0.012 * wf;
-                    let outer_cov = 1.0 - smoothstep01(stroke - aa, stroke + aa, d);
-                    let fill_cov = 1.0 - smoothstep01(-aa, aa, d);
-
-                    if outer_cov > 1e-4 {
-                        let ink = [0.035f32, 0.038, 0.052];
-                        let oc = outer_cov * 0.96;
+                MeshTheme::Ostim | MeshTheme::Clay => {
+                    let outer_halo = 1.0 - smoothstep01(border_w - aa, border_w + aa, d_pill);
+                    let ink = [0.032f32, 0.035, 0.048];
+                    if outer_halo > 1e-4 {
+                        let a = outer_halo * 0.90;
                         for c in 0..3 {
-                            col[c] = col[c] * (1.0 - oc) + ink[c] * oc;
+                            col[c] = col[c] * (1.0 - a) + ink[c] * a;
                         }
                     }
-                    if fill_cov > 1e-4 {
-                        let top = [0.84f32, 0.92, 1.00];
-                        let bot = [0.68f32, 0.42, 1.00];
+                    if pill_fill > 1e-4 {
+                        let bg_tint = [
+                            0.095 + accent[0] * 0.14,
+                            0.080 + accent[1] * 0.11,
+                            0.125 + accent[2] * 0.16,
+                        ];
+                        let a = pill_fill * 0.92;
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - a) + bg_tint[c] * a;
+                        }
+                    }
+                    if pill_rim > 1e-4 {
+                        let rim_c = if theme == MeshTheme::Clay {
+                            [
+                                accent[0] * 0.72 + 0.16,
+                                accent[1] * 0.72 + 0.16,
+                                accent[2] * 0.72 + 0.16,
+                            ]
+                        } else {
+                            accent
+                        };
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - pill_rim * 0.92) + rim_c[c] * (pill_rim * 0.92);
+                        }
+                    }
+                    if glyph_cov > 1e-4 {
+                        let top = if theme == MeshTheme::Clay {
+                            [0.88f32, 0.84, 0.97]
+                        } else {
+                            [0.88f32, 0.94, 1.00]
+                        };
+                        let bot = if theme == MeshTheme::Clay {
+                            [0.66f32, 0.54, 0.86]
+                        } else {
+                            [0.72f32, 0.46, 1.00]
+                        };
                         let hot = [1.00f32, 0.98, 1.00];
                         for c in 0..3 {
                             let grad = top[c] * (1.0 - vt) + bot[c] * vt;
                             let fc = grad * (1.0 - inner_core * 0.55) + hot[c] * (inner_core * 0.55);
-                            col[c] = col[c] * (1.0 - fill_cov) + fc * fill_cov;
+                            col[c] = col[c] * (1.0 - glyph_cov) + fc * glyph_cov;
                         }
                     }
                 }
                 MeshTheme::Neon => {
-                    // Electric arcane amethyst-violet + white-hot core matching Neon glass tubes
-                    let g_out = (-d.max(0.0) / (0.030 * wf)).exp() * 0.68;
-                    let g_in = (-d.max(0.0) / (0.010 * wf)).exp() * 0.85;
-                    let glow_r = g_out * 0.62 + g_in * 0.84;
-                    let glow_g = g_out * 0.22 + g_in * 0.54;
-                    let glow_b = g_out * 1.00 + g_in * 1.00;
-                    col[0] = (col[0] + glow_r).min(1.0);
-                    col[1] = (col[1] + glow_g).min(1.0);
-                    col[2] = (col[2] + glow_b).min(1.0);
-
-                    let fill_cov = 1.0 - smoothstep01(-aa, aa, d);
-                    if fill_cov > 1e-4 {
-                        let rim = [0.82f32, 0.46, 1.00];
+                    let g_pill = (-d_pill.max(0.0) / (0.024 * wf)).exp() * 0.52;
+                    for c in 0..3 {
+                        col[c] = (col[c] + g_pill * neon_glow[c]).min(1.0);
+                    }
+                    if pill_fill > 1e-4 {
+                        let a = pill_fill * 0.88;
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - a) + [0.06, 0.05, 0.095][c] * a;
+                        }
+                    }
+                    if pill_rim > 1e-4 {
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - pill_rim) + accent[c] * pill_rim;
+                        }
+                    }
+                    let g_star = (-d_glyph.max(0.0) / (0.013 * wf)).exp() * 0.58 * pill_fill;
+                    for c in 0..3 {
+                        col[c] = (col[c] + g_star * neon_glow[c]).min(1.0);
+                    }
+                    if glyph_cov > 1e-4 {
+                        let rim = [0.84f32, 0.50, 1.00];
                         let core = [0.99f32, 0.96, 1.00];
                         for c in 0..3 {
-                            let fc = rim[c] * (1.0 - inner_core * 0.80) + core[c] * (inner_core * 0.80);
-                            col[c] = col[c] * (1.0 - fill_cov) + fc * fill_cov;
+                            let fc = rim[c] * (1.0 - inner_core * 0.78) + core[c] * (inner_core * 0.78);
+                            col[c] = col[c] * (1.0 - glyph_cov) + fc * glyph_cov;
                         }
                     }
                 }
                 MeshTheme::SkyrimGold => {
-                    // Warm Nordic Imperial-gold & starlight-ivory constellation glow
-                    let g_out = (-d.max(0.0) / (0.025 * wf)).exp() * 0.48;
-                    let g_in = (-d.max(0.0) / (0.009 * wf)).exp() * 0.62;
-                    col[0] = (col[0] + g_out * 0.85 + g_in * 0.98).min(1.0);
-                    col[1] = (col[1] + g_out * 0.60 + g_in * 0.82).min(1.0);
-                    col[2] = (col[2] + g_out * 0.20 + g_in * 0.42).min(1.0);
-
-                    let fill_cov = 1.0 - smoothstep01(-aa, aa, d);
-                    if fill_cov > 1e-4 {
-                        let rim = [0.94f32, 0.76, 0.34];
-                        let core = [1.00f32, 0.98, 0.88];
+                    let gold_rim = [
+                        0.72 * 0.94 + 0.28 * accent[0],
+                        0.72 * 0.76 + 0.28 * accent[1],
+                        0.72 * 0.34 + 0.28 * accent[2],
+                    ];
+                    let g_pill = (-d_pill.max(0.0) / (0.022 * wf)).exp() * 0.36;
+                    for c in 0..3 {
+                        col[c] = (col[c] + g_pill * gold_rim[c]).min(1.0);
+                    }
+                    if pill_fill > 1e-4 {
+                        let a = pill_fill * 0.88;
                         for c in 0..3 {
-                            let fc = rim[c] * (1.0 - inner_core * 0.72) + core[c] * (inner_core * 0.72);
-                            col[c] = col[c] * (1.0 - fill_cov) + fc * fill_cov;
+                            col[c] = col[c] * (1.0 - a) + [0.075, 0.068, 0.09][c] * a;
+                        }
+                    }
+                    if pill_rim > 1e-4 {
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - pill_rim) + gold_rim[c] * pill_rim;
+                        }
+                    }
+                    if glyph_cov > 1e-4 {
+                        let rim = [0.86f32, 0.76, 1.00];
+                        let core = [1.00f32, 0.97, 0.90];
+                        for c in 0..3 {
+                            let fc = rim[c] * (1.0 - inner_core * 0.65) + core[c] * (inner_core * 0.65);
+                            col[c] = col[c] * (1.0 - glyph_cov) + fc * glyph_cov;
                         }
                     }
                 }
                 MeshTheme::MinimalWhite => {
-                    // Crisp alabaster flat vector star with dark knockout border, zero glow
-                    let stroke = 0.010 * wf;
-                    let outer_cov = 1.0 - smoothstep01(stroke - aa, stroke + aa, d);
-                    let fill_cov = 1.0 - smoothstep01(-aa, aa, d);
-                    if outer_cov > 1e-4 {
-                        let bg = [0.06f32, 0.065, 0.08];
+                    let bg = [0.06f32, 0.065, 0.08];
+                    let fg = [0.95f32, 0.97, 1.00];
+                    if pill_fill > 1e-4 {
                         for c in 0..3 {
-                            col[c] = col[c] * (1.0 - outer_cov * 0.92) + bg[c] * (outer_cov * 0.92);
+                            col[c] = col[c] * (1.0 - pill_fill * 0.92) + bg[c] * (pill_fill * 0.92);
                         }
                     }
-                    if fill_cov > 1e-4 {
-                        let fg = [0.95f32, 0.97, 1.00];
+                    if pill_rim > 1e-4 {
                         for c in 0..3 {
-                            col[c] = col[c] * (1.0 - fill_cov) + fg[c] * fill_cov;
+                            col[c] = col[c] * (1.0 - pill_rim * 0.90) + fg[c] * (pill_rim * 0.90);
+                        }
+                    }
+                    if glyph_cov > 1e-4 {
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - glyph_cov) + fg[c] * glyph_cov;
                         }
                     }
                 }
                 MeshTheme::Parchment => {
-                    // Deep arcane plum-indigo manuscript ink with subtle parchment knockout halo
-                    let stroke = 0.010 * wf;
-                    let outer_cov = 1.0 - smoothstep01(stroke - aa, stroke + aa, d);
-                    let fill_cov = 1.0 - smoothstep01(-aa, aa, d);
-                    if outer_cov > 1e-4 {
-                        let paper = [0.87f32, 0.81, 0.67];
+                    let paper = [0.89f32, 0.83, 0.69];
+                    if pill_fill > 1e-4 {
                         for c in 0..3 {
-                            col[c] = col[c] * (1.0 - outer_cov * 0.80) + paper[c] * (outer_cov * 0.80);
+                            col[c] = col[c] * (1.0 - pill_fill * 0.88) + paper[c] * (pill_fill * 0.88);
                         }
                     }
-                    if fill_cov > 1e-4 {
-                        let ink_outer = [0.32f32, 0.16, 0.44];
-                        let ink_inner = [0.50f32, 0.24, 0.56];
+                    if pill_rim > 1e-4 {
                         for c in 0..3 {
-                            let fc = ink_outer[c] * (1.0 - inner_core * 0.45) + ink_inner[c] * (inner_core * 0.45);
-                            col[c] = col[c] * (1.0 - fill_cov) + fc * fill_cov;
+                            col[c] = col[c] * (1.0 - pill_rim * 0.90) + parch_ink[c] * (pill_rim * 0.90);
                         }
                     }
-                }
-                MeshTheme::Clay => {
-                    // Matte dusty-violet studio enamel star with clean charcoal contour, zero neon
-                    let stroke = 0.011 * wf;
-                    let outer_cov = 1.0 - smoothstep01(stroke - aa, stroke + aa, d);
-                    let fill_cov = 1.0 - smoothstep01(-aa, aa, d);
-                    if outer_cov > 1e-4 {
-                        let ink = [0.06f32, 0.065, 0.085];
+                    if glyph_cov > 1e-4 {
                         for c in 0..3 {
-                            col[c] = col[c] * (1.0 - outer_cov * 0.85) + ink[c] * (outer_cov * 0.85);
-                        }
-                    }
-                    if fill_cov > 1e-4 {
-                        let top = [0.86f32, 0.80, 0.96];
-                        let bot = [0.62f32, 0.50, 0.82];
-                        for c in 0..3 {
-                            let fc = top[c] * (1.0 - vt) + bot[c] * vt;
-                            col[c] = col[c] * (1.0 - fill_cov) + fc * fill_cov;
+                            col[c] = col[c] * (1.0 - glyph_cov) + parch_ink[c] * glyph_cov;
                         }
                     }
                 }
                 MeshTheme::Shaded => {}
+            }
+
+            hi_rgba[idx] = [col[0], col[1], col[2], 1.0];
+        }
+    }
+}
+
+/// Composite a crisp, supersampled Animation Pack logo badge into the top-right corner of `hi_rgba`.
+/// Trims transparent borders on emblem logos (e.g. `anub_pack.dds`, `leito_pack.dds`, `osa_pack.dds`)
+/// and smoothly rounded-clips opaque square pack logos (e.g. `OARE/oare.dds`, `OA3PP/oa3pp.dds`).
+fn draw_pack_badge(
+    hi_rgba: &mut [[f32; 4]],
+    w: usize,
+    h: usize,
+    theme: MeshTheme,
+    pack_icon: &PackBadgeIcon,
+) {
+    let wf = w as f32;
+    let hf = h as f32;
+    let aa = (wf * 0.0024).max(1.0);
+
+    // Compact rounded-square top-right corner pill (~27x27 px at 128x128)
+    let box_hx = 0.106 * wf;
+    let box_hy = 0.106 * hf;
+    let corner_r = 0.036 * wf;
+    let cx = 0.854 * wf;
+    let cy = 0.146 * hf;
+    let border_w = 0.011 * wf;
+
+    let (crop_x, crop_y, crop_w, crop_h) = pack_icon.crop;
+    let cw = (crop_w as f32).max(1.0);
+    let ch = (crop_h as f32).max(1.0);
+
+    let inner_pad = if pack_icon.is_opaque_tile {
+        border_w * 0.45
+    } else {
+        box_hx * 0.16
+    };
+    let avail_w = ((box_hx - inner_pad) * 2.0).max(1.0);
+    let avail_h = ((box_hy - inner_pad) * 2.0).max(1.0);
+    let scale = (avail_w / cw).min(avail_h / ch);
+    let draw_w = cw * scale;
+    let draw_h = ch * scale;
+    let img_x0 = cx - draw_w * 0.5;
+    let img_y0 = cy - draw_h * 0.5;
+
+    let x0 = ((cx - box_hx - 0.09 * wf).floor() as isize).max(0) as usize;
+    let x1 = ((cx + box_hx + 0.09 * wf).ceil() as isize).min((w - 1) as isize) as usize;
+    let y0 = ((cy - box_hy - 0.09 * hf).floor() as isize).max(0) as usize;
+    let y1 = ((cy + box_hy + 0.09 * hf).ceil() as isize).min((h - 1) as isize) as usize;
+
+    for py in y0..=y1 {
+        let fy = py as f32 + 0.5;
+        let dy = cy - fy; // +dy is UP
+        let row = py * w;
+        for px in x0..=x1 {
+            let fx = px as f32 + 0.5;
+            let dx = fx - cx;
+
+            let d_pill = sdf_rounded_box(dx, dy, box_hx, box_hy, corner_r);
+            let pill_fill = 1.0 - smoothstep01(-aa, aa, d_pill);
+            let pill_rim =
+                1.0 - smoothstep01(-aa, aa, (d_pill + border_w * 0.5).abs() - border_w * 0.5);
+
+            let idx = row + px;
+            let mut col = [hi_rgba[idx][0], hi_rgba[idx][1], hi_rgba[idx][2]];
+
+            // 1. Theme-matched pill shadow / glow & backing fill
+            match theme {
+                MeshTheme::Ostim | MeshTheme::Clay => {
+                    let outer_halo = 1.0 - smoothstep01(border_w - aa, border_w + aa, d_pill);
+                    let ink = [0.032f32, 0.035, 0.048];
+                    if outer_halo > 1e-4 {
+                        let a = outer_halo * 0.88;
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - a) + ink[c] * a;
+                        }
+                    }
+                    if pill_fill > 1e-4 {
+                        let bg = [0.088f32, 0.098, 0.132];
+                        let a = pill_fill * 0.90;
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - a) + bg[c] * a;
+                        }
+                    }
+                }
+                MeshTheme::Neon => {
+                    let g_pill = (-d_pill.max(0.0) / (0.022 * wf)).exp() * 0.42;
+                    let neon_glow = [0.44f32, 0.72, 1.00];
+                    for c in 0..3 {
+                        col[c] = (col[c] + g_pill * neon_glow[c]).min(1.0);
+                    }
+                    if pill_fill > 1e-4 {
+                        let bg = [0.06f32, 0.065, 0.095];
+                        let a = pill_fill * 0.90;
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - a) + bg[c] * a;
+                        }
+                    }
+                }
+                MeshTheme::SkyrimGold => {
+                    let gold_glow = [0.92f32, 0.76, 0.38];
+                    let g_pill = (-d_pill.max(0.0) / (0.020 * wf)).exp() * 0.34;
+                    for c in 0..3 {
+                        col[c] = (col[c] + g_pill * gold_glow[c]).min(1.0);
+                    }
+                    if pill_fill > 1e-4 {
+                        let bg = [0.075f32, 0.072, 0.088];
+                        let a = pill_fill * 0.90;
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - a) + bg[c] * a;
+                        }
+                    }
+                }
+                MeshTheme::MinimalWhite => {
+                    if pill_fill > 1e-4 {
+                        let bg = [0.06f32, 0.065, 0.08];
+                        let a = pill_fill * 0.92;
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - a) + bg[c] * a;
+                        }
+                    }
+                }
+                MeshTheme::Parchment => {
+                    if pill_fill > 1e-4 {
+                        let paper = [0.89f32, 0.83, 0.69];
+                        let a = pill_fill * 0.90;
+                        for c in 0..3 {
+                            col[c] = col[c] * (1.0 - a) + paper[c] * a;
+                        }
+                    }
+                }
+                MeshTheme::Shaded => {}
+            }
+
+            // 2. Sample & composite the pack logo smoothly clipped inside the rounded pill
+            if pill_fill > 1e-4 {
+                let u = (fx - img_x0) / draw_w;
+                let v = (fy - img_y0) / draw_h;
+                if u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0 {
+                    let sx = crop_x as f32 + u * (cw - 1.0).max(0.0);
+                    let sy = crop_y as f32 + v * (ch - 1.0).max(0.0);
+                    let sp = pack_icon.sample_premul(sx, sy);
+                    let logo_a = (sp[3] * pill_fill).clamp(0.0, 1.0);
+                    if logo_a > 1e-4 {
+                        let inv_a = if sp[3] > 1e-4 { 1.0 / sp[3] } else { 0.0 };
+                        let mut lr = (sp[0] * inv_a).clamp(0.0, 1.0);
+                        let mut lg = (sp[1] * inv_a).clamp(0.0, 1.0);
+                        let mut lb = (sp[2] * inv_a).clamp(0.0, 1.0);
+                        if theme == MeshTheme::Parchment {
+                            let luma = 0.299 * lr + 0.587 * lg + 0.114 * lb;
+                            lr = lr * 0.78 + (0.28 + luma * 0.58) * 0.22;
+                            lg = lg * 0.78 + (0.20 + luma * 0.54) * 0.22;
+                            lb = lb * 0.78 + (0.14 + luma * 0.42) * 0.22;
+                        }
+                        col[0] = col[0] * (1.0 - logo_a) + lr * logo_a;
+                        col[1] = col[1] * (1.0 - logo_a) + lg * logo_a;
+                        col[2] = col[2] * (1.0 - logo_a) + lb * logo_a;
+                    }
+                }
+            }
+
+            // 3. Crisp outer pill rim drawn on top so opaque square tiles get clean rounded framing
+            if pill_rim > 1e-4 {
+                let (rim_c, rim_alpha) = match theme {
+                    MeshTheme::Ostim => ([0.68f32, 0.76, 0.90], 0.90),
+                    MeshTheme::Clay => ([0.74f32, 0.72, 0.68], 0.88),
+                    MeshTheme::Neon => ([0.56f32, 0.84, 1.00], 0.95),
+                    MeshTheme::SkyrimGold => ([0.94f32, 0.78, 0.42], 0.95),
+                    MeshTheme::MinimalWhite => ([0.95f32, 0.97, 1.00], 0.90),
+                    MeshTheme::Parchment => ([0.34f32, 0.22, 0.14], 0.90),
+                    MeshTheme::Shaded => ([0.80f32, 0.80, 0.80], 0.0),
+                };
+                let a = pill_rim * rim_alpha;
+                for c in 0..3 {
+                    col[c] = col[c] * (1.0 - a) + rim_c[c] * a;
+                }
             }
 
             hi_rgba[idx] = [col[0], col[1], col[2], 1.0];
@@ -4451,6 +5292,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             true,
             false,
         );
@@ -4475,6 +5317,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             true,
             false,
         );
@@ -4487,5 +5330,276 @@ mod tests {
         assert_eq!(used_cam.forward.x, locked_cam.forward.x);
         assert_eq!(used_cam.forward.y, locked_cam.forward.y);
         assert_eq!(used_cam.forward.z, locked_cam.forward.z);
+    }
+
+    #[test]
+    fn resolve_pack_logo_icons_detects_unique_logos_and_inherits_parent_hubs() {
+        let scenes = vec![
+            // Shared TT wrapper hub referenced by multiple packs
+            PackLogoSceneInput {
+                id_lower: "tt_fm_bed".into(),
+                modpack: "Anubs".into(),
+                is_hub_or_idle: true,
+                navigations: vec![PackLogoNavInput {
+                    origin: "OStim2PStandingApartMF".into(),
+                    destination: "".into(),
+                    icon: "OStim/tt_pack".into(),
+                    priority: 0,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "tt_fm_bed_billyy_wrap".into(),
+                modpack: "Billyy".into(),
+                is_hub_or_idle: true,
+                navigations: vec![PackLogoNavInput {
+                    origin: "OStim2PStandingApartMF".into(),
+                    destination: "".into(),
+                    icon: "OStim/tt_pack".into(),
+                    priority: 0,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "tt_fm_bed_anubs".into(),
+                modpack: "Anubs".into(),
+                is_hub_or_idle: true,
+                navigations: vec![PackLogoNavInput {
+                    origin: "tt_fm_bed".into(),
+                    destination: "".into(),
+                    icon: "OStim/anub_pack".into(),
+                    priority: 0,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "anubs_scene_1".into(),
+                modpack: "Anubs".into(),
+                is_hub_or_idle: false,
+                navigations: vec![PackLogoNavInput {
+                    origin: "tt_fm_bed_anubs".into(),
+                    destination: "".into(),
+                    icon: "".into(),
+                    priority: 0,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "tt_fm_bed_billyy".into(),
+                modpack: "Billyy".into(),
+                is_hub_or_idle: true,
+                navigations: vec![PackLogoNavInput {
+                    origin: "tt_fm_bed_billyy_wrap".into(),
+                    destination: "".into(),
+                    icon: "OStim/billyy_pack".into(),
+                    priority: 0,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "billyy_scene_1".into(),
+                modpack: "Billyy".into(),
+                is_hub_or_idle: false,
+                navigations: vec![PackLogoNavInput {
+                    origin: "tt_fm_bed_billyy".into(),
+                    destination: "".into(),
+                    icon: "".into(),
+                    priority: 0,
+                }],
+            },
+            // OARE with acronym match
+            PackLogoSceneInput {
+                id_lower: "oare_standing".into(),
+                modpack: "Open Animations Romance and Erotica".into(),
+                is_hub_or_idle: true,
+                navigations: vec![
+                    PackLogoNavInput {
+                        origin: "OStim2PStandingApartMF".into(),
+                        destination: "".into(),
+                        icon: "OARE/oare".into(),
+                        priority: 500,
+                    },
+                    PackLogoNavInput {
+                        origin: "".into(),
+                        destination: "oare_kiss".into(),
+                        icon: "OARE/Standing/Kiss".into(),
+                        priority: 1,
+                    },
+                ],
+            },
+            PackLogoSceneInput {
+                id_lower: "oare_kiss".into(),
+                modpack: "Open Animations Romance and Erotica".into(),
+                is_hub_or_idle: false,
+                navigations: vec![],
+            },
+            // Arrok sub-pack inheriting parent hub logo from ArrokCORE
+            PackLogoSceneInput {
+                id_lower: "arrokcorefmhub".into(),
+                modpack: "ArrokCORE".into(),
+                is_hub_or_idle: true,
+                navigations: vec![
+                    PackLogoNavInput {
+                        origin: "OStim2PStandingApartMF".into(),
+                        destination: "".into(),
+                        icon: "OStim/Arrok".into(),
+                        priority: 0,
+                    },
+                    PackLogoNavInput {
+                        origin: "".into(),
+                        destination: "arrok_doggy_1".into(),
+                        icon: "".into(),
+                        priority: 1,
+                    },
+                ],
+            },
+            PackLogoSceneInput {
+                id_lower: "arrok_doggy_1".into(),
+                modpack: "ArrokAnimations".into(),
+                is_hub_or_idle: false,
+                navigations: vec![],
+            },
+            // Stock OStim scene must get no pack badge
+            PackLogoSceneInput {
+                id_lower: "ostim_base_scene".into(),
+                modpack: "OStim".into(),
+                is_hub_or_idle: false,
+                navigations: vec![],
+            },
+            // Lovemaking Compendium: transition shortcut (origin + destination + icon) & two spelling variants
+            PackLogoSceneInput {
+                id_lower: "mlcgotostandingembrace".into(),
+                modpack: "Moon Lovemaking Compendium".into(),
+                is_hub_or_idle: false,
+                navigations: vec![PackLogoNavInput {
+                    origin: "OStim2PStandingApartMF".into(),
+                    destination: "MLCStandingEmbrace".into(),
+                    icon: "MLC/mlc".into(),
+                    priority: 1000,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "mlcbenchgotolegsonlap".into(),
+                modpack: "Lovemaking Compendium".into(),
+                is_hub_or_idle: false,
+                navigations: vec![PackLogoNavInput {
+                    origin: "OStimBench2PBothSittingMF".into(),
+                    destination: "MLCBenchLegsOnLap".into(),
+                    icon: "MLC/mlc".into(),
+                    priority: 3004,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "mlcbedgotosuckbreasthandjob".into(),
+                modpack: "Moon Lovemaking Compendium".into(),
+                is_hub_or_idle: false,
+                navigations: vec![PackLogoNavInput {
+                    origin: "OStim2PBothLyingMF".into(),
+                    destination: "MLCBedSuckBreastHandjob".into(),
+                    icon: "OStim/sexual/suckingnipples_mf".into(),
+                    priority: 3001,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "mlcwallfacingvaginal".into(),
+                modpack: "Lovemaking Compendium".into(),
+                is_hub_or_idle: false,
+                navigations: vec![],
+            },
+            // Pure addon nav-patch JSON (empty modpack, origin + destination) like DrG_ETPaddon.json
+            PackLogoSceneInput {
+                id_lower: "drg_etpaddon".into(),
+                modpack: "".into(),
+                is_hub_or_idle: true,
+                navigations: vec![PackLogoNavInput {
+                    origin: "OStimTable2PStandingSittingMF".into(),
+                    destination: "DrG_ETPTableSittingMaleHub".into(),
+                    icon: "OStim/DragoETP/ETP_potion".into(),
+                    priority: 0,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "drg_etptablesittingmalehub".into(),
+                modpack: "Drago's Enchant Those Potions".into(),
+                is_hub_or_idle: true,
+                navigations: vec![PackLogoNavInput {
+                    origin: "".into(),
+                    destination: "drg_etp_scene_1".into(),
+                    icon: "".into(),
+                    priority: 0,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "drg_etp_scene_1".into(),
+                modpack: "Drago's Enchant Those Potions".into(),
+                is_hub_or_idle: false,
+                navigations: vec![],
+            },
+            // Ballroom Dances: leaf per-dance icons must NOT override parent hub logo OStim/shadowman2777
+            PackLogoSceneInput {
+                id_lower: "ballroomdancesfmhub".into(),
+                modpack: "BallroomDances".into(),
+                is_hub_or_idle: true,
+                navigations: vec![PackLogoNavInput {
+                    origin: "OStim2PStandingApartMF".into(),
+                    destination: "".into(),
+                    icon: "OStim/shadowman2777".into(),
+                    priority: 0,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "shadowmanballroombachata-1".into(),
+                modpack: "shadowmanAnimations".into(),
+                is_hub_or_idle: false,
+                navigations: vec![PackLogoNavInput {
+                    origin: "BallroomDancesFmHub".into(),
+                    destination: "".into(),
+                    icon: "OStim/Ballroombachata".into(),
+                    priority: 0,
+                }],
+            },
+            // Scale Idles utility pose icon (`Scale/idles/...`) must NOT become a pack badge
+            PackLogoSceneInput {
+                id_lower: "scale2ppetitestandingapart".into(),
+                modpack: "Scale Idles".into(),
+                is_hub_or_idle: true,
+                navigations: vec![PackLogoNavInput {
+                    origin: "OStim2PStandingApartMF".into(),
+                    destination: "".into(),
+                    icon: "Scale/idles/petite_mf".into(),
+                    priority: 0,
+                }],
+            },
+            PackLogoSceneInput {
+                id_lower: "blood_ostim_scene_1".into(),
+                modpack: "Blood and OStim".into(),
+                is_hub_or_idle: false,
+                navigations: vec![PackLogoNavInput {
+                    origin: "Scale2PPetiteStandingApart".into(),
+                    destination: "".into(),
+                    icon: "".into(),
+                    priority: 0,
+                }],
+            },
+        ];
+
+        let map = resolve_pack_logo_icons(&scenes, |_| true);
+        assert_eq!(map.get("anubs_scene_1").map(String::as_str), Some("OStim/anub_pack"));
+        assert_eq!(map.get("billyy_scene_1").map(String::as_str), Some("OStim/billyy_pack"));
+        assert_eq!(map.get("oare_kiss").map(String::as_str), Some("OARE/oare"));
+        assert_eq!(map.get("arrok_doggy_1").map(String::as_str), Some("OStim/Arrok"));
+        assert_eq!(map.get("ostim_base_scene"), None);
+        assert_eq!(
+            map.get("mlcbedgotosuckbreasthandjob").map(String::as_str),
+            Some("MLC/mlc")
+        );
+        assert_eq!(
+            map.get("mlcwallfacingvaginal").map(String::as_str),
+            Some("MLC/mlc")
+        );
+        assert_eq!(
+            map.get("drg_etp_scene_1").map(String::as_str),
+            Some("OStim/DragoETP/ETP_potion")
+        );
+        assert_eq!(
+            map.get("shadowmanballroombachata-1").map(String::as_str),
+            Some("OStim/shadowman2777")
+        );
+        assert_eq!(map.get("blood_ostim_scene_1"), None);
     }
 }

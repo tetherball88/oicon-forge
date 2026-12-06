@@ -18,7 +18,7 @@
   - **Portable Skinned Character Meshes**: Automatically discovers modded body/head/genital NIFs and `skeleton.hkx` in MO2 priority order (CBBE/3BA, BHUNP, HIMBO, TNG/SOS, custom overrides) and seamlessly falls back to vanilla `Skyrim - Meshes0.bsa` / `Meshes1.bsa`.
   - **Interaction-Aware Male Genitals**: Enabled by default at `1.30×` scale and automatically filtered to penile-interaction scenes (`SchlongOnlyOnInteraction`, matching SKSE defaults), with one-click per-scene visibility and `sosBend` overrides.
   - **AnimObject Props & In-Game Furniture**: Renders Skyrim AnimObject props (loose or BSA-packed) with per-prop visibility checkboxes, plus OStim furniture meshes (chairs, beds, benches, tables, walls) from `Skyrim - Meshes0.bsa` aligned to OStim markers.
-  - **Corner Badges**: Automatic detection and per-scene overrides for **OStimNet Intent** (`romantic`, `lustful`, `platonic`, `transactional`, `dom`, `aggressive`), **Magic**, **HKX `OStimClimax`**, and **Explicit Activity** (`V`, `A`, `DP`, `BJ`, `DT`, `FJ`, `GR`, Cumshot, Vampire Bite) + secondary stacked activity badges. See [docs/INDICATORS_GUIDE.md](docs/INDICATORS_GUIDE.md) for the full visual legend.
+  - **Corner Badges**: Automatic detection and per-scene overrides for **OStimNet Intent** (top-left: `romantic`, `lustful`, `platonic`, `transactional`, `dom`, `aggressive`), **Animation Pack Logo** (top-right, auto-detected from each pack's main hub `.dds` logo), **HKX `OStimClimax` + Magic** (bottom-left, cleanly stacked when both apply), and **Explicit Activity** (bottom-right + stacked secondary: `V`, `A`, `DP`, `BJ`, `DT`, `FJ`, `GR`, Cumshot, Vampire Bite). See [docs/INDICATORS_GUIDE.md](docs/INDICATORS_GUIDE.md) for the full visual legend.
 - **Per-Scene & Per-Pack Overrides + Copy/Paste**: Camera, frame time, per-actor `sosBend`, schlong visibility, hidden props, furniture, and badge overrides automatically load from each scanned pack's `SKSE/Plugins/OIconForge/overrides/*.json` (and save directly back into each pack's `SKSE/Plugins/OIconForge/overrides/<Pack>.json` by default). You can also click **Export Overrides** (or run `oiconforge-cli export-overrides`) to export a clean standalone folder or migrate legacy central `oiconforge_overrides.json` entries. Copy & paste settings across scenes with `Ctrl+C` / `Ctrl+V`.
 - **6 Multi-Style Themes**: Preview and export one, several, or all 6 styles — `OStim Classic`, `Neon`, `Skyrim Gold`, `Minimal White`, `Parchment`, and `Studio Clay` — with live or disk `.dds` `1:1 (128px)` / `1.5× (192px)` previews (`Interface/OStim/icons/OIconForge/{style}/{pack}/{rel_dir}/{stem}.dds`).
 - **Contact Sheet Grid & PNG Export**: Review forged `.dds` icons across any folder in a lazy-loaded `128×128` grid, click any tile to edit in Studio, or export a stitched PNG contact sheet.
@@ -87,7 +87,7 @@ Release binaries:
   --prune-source
 ```
 
-Useful `batch` flags: `--first-scenes-only`, `--schlong-scale 1.3`, `--always-schlong`, `--no-schlong`, `--full-body`, `--no-overrides`, `--mo2-filter enabled-only|all|disabled-only`, `--mo2-profile <name>`. Run `oiconforge-cli.exe <subcommand> --help` for the full list.
+Useful `batch` flags: `--first-scenes-only`, `--schlong-scale 1.3`, `--always-schlong`, `--no-schlong`, `--no-pack-badge`, `--full-body`, `--no-overrides`, `--mo2-filter enabled-only|all|disabled-only`, `--mo2-profile <name>`. Run `oiconforge-cli.exe <subcommand> --help` for the full list.
 
 ## Keyboard Shortcuts
 

@@ -25,6 +25,7 @@ import {
   Sparkles,
   Star,
   Sun,
+  Tag,
 } from "lucide-react";
 import { api, type RoughFramePayload } from "../api";
 import {
@@ -64,6 +65,8 @@ interface SceneViewportProps {
   includeMagicBadgeGlobal: boolean;
   showClimaxBadge: boolean | null;
   includeClimaxBadgeGlobal: boolean;
+  showPackBadge: boolean | null;
+  includePackBadgeGlobal: boolean;
   intentBadge: IntentBadgeOverride | null;
   includeIntentBadgeGlobal: boolean;
   activityBadge: ActivityBadgeOverride | null;
@@ -90,6 +93,7 @@ interface SceneViewportProps {
   onShowFurnitureChange: (v: boolean | null) => void;
   onShowMagicBadgeChange: (v: boolean | null) => void;
   onShowClimaxBadgeChange: (v: boolean | null) => void;
+  onShowPackBadgeChange: (v: boolean | null) => void;
   onIntentBadgeChange: (v: IntentBadgeOverride | null) => void;
   onActivityBadgeChange: (v: ActivityBadgeOverride | null) => void;
   onSecondaryActivityBadgeChange: (v: ActivityBadgeOverride | null) => void;
@@ -140,6 +144,8 @@ export function SceneViewport({
   includeMagicBadgeGlobal,
   showClimaxBadge,
   includeClimaxBadgeGlobal,
+  showPackBadge,
+  includePackBadgeGlobal,
   intentBadge,
   includeIntentBadgeGlobal,
   activityBadge,
@@ -166,6 +172,7 @@ export function SceneViewport({
   onShowFurnitureChange,
   onShowMagicBadgeChange,
   onShowClimaxBadgeChange,
+  onShowPackBadgeChange,
   onIntentBadgeChange,
   onActivityBadgeChange,
   onSecondaryActivityBadgeChange,
@@ -581,6 +588,7 @@ export function SceneViewport({
   if (
     showMagicBadge !== null ||
     showClimaxBadge !== null ||
+    showPackBadge !== null ||
     intentBadge !== null ||
     activityBadge !== null ||
     secondaryActivityBadge !== null
@@ -644,6 +652,9 @@ export function SceneViewport({
   const defaultClimax =
     includeClimaxBadgeGlobal && Boolean(scene?.has_climax_annotation);
   const effectiveClimax = showClimaxBadge ?? defaultClimax;
+  const defaultPackBadge =
+    includePackBadgeGlobal && Boolean(scene?.has_pack_badge);
+  const effectivePackBadge = Boolean(scene?.has_pack_badge) && (showPackBadge ?? includePackBadgeGlobal);
   const defaultIntent: IntentBadge | null = includeIntentBadgeGlobal
     ? (scene?.detected_intent ?? null)
     : null;
@@ -704,6 +715,11 @@ export function SceneViewport({
   const toggleSceneClimax = () => {
     const next = !effectiveClimax;
     onShowClimaxBadgeChange(next === defaultClimax ? null : next);
+  };
+
+  const toggleScenePackBadge = () => {
+    const next = !effectivePackBadge;
+    onShowPackBadgeChange(next === defaultPackBadge ? null : next);
   };
 
   if (!scene) {
@@ -1302,8 +1318,8 @@ export function SceneViewport({
               onClick={toggleSceneMagic}
               title={
                 effectiveMagic
-                  ? "Top-right magic sparkles badge ON — click to hide on this scene"
-                  : "Top-right magic sparkles badge OFF — click to stamp magic sparkles on this scene"
+                  ? "Bottom-left magic sparkles badge ON (stacks above Climax when both are shown) — click to hide on this scene"
+                  : "Bottom-left magic sparkles badge OFF — click to stamp magic sparkles on this scene"
               }
               className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer ${
                 effectiveMagic
@@ -1330,6 +1346,24 @@ export function SceneViewport({
               <Sun className="w-3.5 h-3.5" />
               <span>Climax</span>
             </button>
+            {scene.has_pack_badge && (
+              <button
+                onClick={toggleScenePackBadge}
+                title={
+                  effectivePackBadge
+                    ? `Top-right pack logo badge ON (${scene.pack_logo_key ?? scene.pack_name}) — click to hide on this scene`
+                    : `Top-right pack logo badge OFF (${scene.pack_logo_key ?? scene.pack_name}) — click to show on this scene`
+                }
+                className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer ${
+                  effectivePackBadge
+                    ? "bg-sky-400/18 hover:bg-sky-400/28 border-sky-400/45 text-sky-200"
+                    : "bg-[#121620] hover:bg-[#191f2d] border-white/[0.09] text-slate-400"
+                }`}
+              >
+                <Tag className="w-3.5 h-3.5" />
+                <span>Pack Logo</span>
+              </button>
+            )}
             <select
               value={activityBadge ?? "auto"}
               onChange={(e) => {

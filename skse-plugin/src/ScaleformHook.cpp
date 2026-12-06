@@ -7,9 +7,68 @@ namespace {
 constexpr const char* kOStimSceneMenuName = "OstimSceneMenu";
 constexpr const char* kOrigAssignDataProp = "__oifOrigAssignData";
 
+void ThemeMenuSelectorButtons(RE::GFxValue& selector) {
+    if (!selector.IsObject()) {
+        return;
+    }
+    auto* mgr = EngineManager::GetSingleton();
+    if (!mgr || !mgr->IsRunning()) {
+        return;
+    }
+
+    RE::GFxValue options;
+    if (!selector.GetMember("options", &options) || !options.IsArray()) {
+        return;
+    }
+
+    const std::uint32_t count = options.GetArraySize();
+    for (std::uint32_t i = 0; i < count; ++i) {
+        RE::GFxValue opt;
+        if (!options.GetElement(i, &opt) || !opt.IsObject()) {
+            continue;
+        }
+        RE::GFxValue imgVal;
+        if (!opt.GetMember("ImagePath", &imgVal) || !imgVal.IsString() || !imgVal.GetString()) {
+            continue;
+        }
+        const char* curImg = imgVal.GetString();
+        if (curImg[0] == '\0') {
+            continue;
+        }
+
+        const char* replacement = mgr->ResolveStaticIcon(curImg);
+        if (!replacement || _stricmp(curImg, replacement) == 0) {
+            continue;
+        }
+
+        opt.SetMember("ImagePath", RE::GFxValue{replacement});
+
+        RE::GFxValue loader;
+        RE::GFxValue texContainer;
+        if (opt.GetMember("TextureLoader", &loader) && loader.IsObject() &&
+            opt.GetMember("textureContainer", &texContainer) && !texContainer.IsUndefined() && !texContainer.IsNull()) {
+            RE::GFxValue loadArgs[2]{RE::GFxValue{replacement}, texContainer};
+            loader.Invoke("loadClip", nullptr, loadArgs, 2);
+        }
+    }
+}
+
 class AssignDataWrapper final : public RE::GFxFunctionHandler {
 public:
     void Call(Params& a_params) override {
+        if (a_params.thisPtr) {
+            RE::GFxValue selector;
+            if (a_params.thisPtr->GetMember("menuselector_mc", &selector) && selector.IsObject()) {
+                ThemeMenuSelectorButtons(selector);
+            } else {
+                RE::GFxValue parent;
+                if (a_params.thisPtr->GetMember("_parent", &parent) && parent.IsObject() &&
+                    parent.GetMember("menuselector_mc", &selector) && selector.IsObject()) {
+                    ThemeMenuSelectorButtons(selector);
+                }
+            }
+        }
+
         if (a_params.argCount >= 1 && a_params.args && a_params.args[0].IsArray()) {
             RE::GFxValue& menuValues = a_params.args[0];
             const std::uint32_t count = menuValues.GetArraySize();
@@ -125,6 +184,11 @@ void ScaleformHook::TryInstallOnUIThread() {
     RE::GFxValue container;
     if (!root.GetMember("optionBoxesContainer", &container) || !container.IsObject()) {
         return;
+    }
+
+    RE::GFxValue menuSelector;
+    if (container.GetMember("menuselector_mc", &menuSelector) && menuSelector.IsObject()) {
+        ThemeMenuSelectorButtons(menuSelector);
     }
 
     RE::GFxValue optionBoxes;

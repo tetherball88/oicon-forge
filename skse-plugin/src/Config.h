@@ -31,6 +31,7 @@ struct PluginConfig {
     bool includeClimaxBadge = true;
     bool includeIntentBadge = true;
     bool includeActivityBadge = true;
+    bool includePackBadge = true;
 
     std::string skeletonPath;
     std::string schlongNifPath;

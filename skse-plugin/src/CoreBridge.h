@@ -47,6 +47,7 @@ struct OifConfigC {
     bool include_climax_badge;
     bool include_intent_badge;
     bool include_activity_badge;
+    bool include_pack_badge;
     OifLogCallback log_cb;
 };
 

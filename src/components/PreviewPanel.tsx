@@ -41,6 +41,8 @@ interface PreviewPanelProps {
   includeMagicBadgeGlobal: boolean;
   showClimaxBadge: boolean | null;
   includeClimaxBadgeGlobal: boolean;
+  showPackBadge: boolean | null;
+  includePackBadgeGlobal: boolean;
   intentBadge: IntentBadgeOverride | null;
   includeIntentBadgeGlobal: boolean;
   activityBadge: ActivityBadgeOverride | null;
@@ -74,6 +76,8 @@ export function PreviewPanel({
   includeMagicBadgeGlobal,
   showClimaxBadge,
   includeClimaxBadgeGlobal,
+  showPackBadge,
+  includePackBadgeGlobal,
   intentBadge,
   includeIntentBadgeGlobal,
   activityBadge,
@@ -154,6 +158,7 @@ export function PreviewPanel({
             showFurniture,
             showMagicBadge,
             showClimaxBadge,
+            showPackBadge,
             intentBadge,
             activityBadge,
             secondaryActivityBadge,
@@ -202,6 +207,8 @@ export function PreviewPanel({
     includeMagicBadgeGlobal,
     showClimaxBadge,
     includeClimaxBadgeGlobal,
+    showPackBadge,
+    includePackBadgeGlobal,
     intentBadge,
     includeIntentBadgeGlobal,
     activityBadge,

@@ -221,6 +221,7 @@ export interface SceneOverride {
   show_furniture?: boolean | null;
   show_magic_badge?: boolean | null;
   show_climax_badge?: boolean | null;
+  show_pack_badge?: boolean | null;
   intent_badge?: IntentBadgeOverride | null;
   activity_badge?: ActivityBadgeOverride | null;
   secondary_activity_badge?: ActivityBadgeOverride | null;
@@ -257,6 +258,7 @@ export interface AppConfig {
   include_climax_badge: boolean;
   include_intent_badge: boolean;
   include_activity_badge: boolean;
+  include_pack_badge: boolean;
   auto_body_focus: boolean;
   first_scenes_only: boolean;
   mo2_mod_filter: Mo2ModFilter;
@@ -313,6 +315,8 @@ export interface SceneDto {
   detected_intent: IntentBadge | null;
   detected_activity: ActivityBadge | null;
   detected_secondary_activity: ActivityBadge | null;
+  has_pack_badge: boolean;
+  pack_logo_key: string | null;
 }
 
 export interface LibraryDto {

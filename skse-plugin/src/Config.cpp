@@ -118,7 +118,8 @@ void WriteDefaultIni(const std::filesystem::path& path) {
            "IncludeMagicBadge = true\n"
            "IncludeClimaxBadge = true\n"
            "IncludeIntentBadge = true\n"
-           "IncludeActivityBadge = true\n\n"
+           "IncludeActivityBadge = true\n"
+           "IncludePackBadge = true\n\n"
            "[Assets]\n"
            "SkeletonPath =\n"
            "SchlongNifPath =\n";
@@ -191,6 +192,7 @@ PluginConfig PluginConfig::LoadOrCreateDefault() {
         else if (key == "includeclimaxbadge") cfg.includeClimaxBadge = ParseBool(val, cfg.includeClimaxBadge);
         else if (key == "includeintentbadge") cfg.includeIntentBadge = ParseBool(val, cfg.includeIntentBadge);
         else if (key == "includeactivitybadge") cfg.includeActivityBadge = ParseBool(val, cfg.includeActivityBadge);
+        else if (key == "includepackbadge") cfg.includePackBadge = ParseBool(val, cfg.includePackBadge);
         else if (key == "skeletonpath") cfg.skeletonPath = val;
         else if (key == "schlongnifpath") cfg.schlongNifPath = val;
     }

@@ -325,6 +325,8 @@ pub struct SceneDto {
     pub detected_intent: Option<IntentBadge>,
     pub detected_activity: Option<ActivityBadge>,
     pub detected_secondary_activity: Option<ActivityBadge>,
+    pub has_pack_badge: bool,
+    pub pack_logo_key: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -449,6 +451,8 @@ fn build_library_dto(lib: &ScannedLibrary, cfg: &AppConfig) -> LibraryDto {
                 detected_intent: s.detected_intent,
                 detected_activity: s.detected_activity,
                 detected_secondary_activity: s.detected_secondary_activity,
+                has_pack_badge: s.pack_badge.is_some(),
+                pack_logo_key: s.pack_logo_key.clone(),
             }
         })
         .collect();
@@ -952,6 +956,7 @@ pub async fn render_rough_preview(
         None,
         scene.detected_activity,
         scene.detected_secondary_activity,
+        None,
         cfg.auto_body_focus,
         eff_schlong,
     );
@@ -995,6 +1000,7 @@ pub async fn render_theme_preview(
     show_furniture: Option<bool>,
     show_magic_badge: Option<bool>,
     show_climax_badge: Option<bool>,
+    show_pack_badge: Option<bool>,
     intent_badge: Option<IntentBadgeOverride>,
     activity_badge: Option<ActivityBadgeOverride>,
     secondary_activity_badge: Option<ActivityBadgeOverride>,
@@ -1101,6 +1107,12 @@ pub async fn render_theme_preview(
 
     let has_bend_ov = actor_sos_bends.as_ref().map(|m| !m.is_empty()).unwrap_or(false);
     let eff_schlong = effective_show_schlong(&cfg, scene, show_schlong, has_bend_ov);
+    let show_pack = show_pack_badge.unwrap_or(cfg.include_pack_badge);
+    let pack_badge_arg = if show_pack {
+        scene.pack_badge.as_deref()
+    } else {
+        None
+    };
     let sz = cfg.icon_size;
     let (rgba, _) = render_skinned_scene_with_props(
         &posed,
@@ -1118,6 +1130,7 @@ pub async fn render_theme_preview(
         eff_intent,
         eff_activity,
         eff_secondary_activity,
+        pack_badge_arg,
         cfg.auto_body_focus,
         eff_schlong,
     );
@@ -1170,6 +1183,7 @@ pub async fn forge_single_scene(
     show_furniture: Option<bool>,
     show_magic_badge: Option<bool>,
     show_climax_badge: Option<bool>,
+    show_pack_badge: Option<bool>,
     intent_badge: Option<IntentBadgeOverride>,
     activity_badge: Option<ActivityBadgeOverride>,
     secondary_activity_badge: Option<ActivityBadgeOverride>,
@@ -1206,6 +1220,7 @@ pub async fn forge_single_scene(
         show_furniture,
         show_magic_badge,
         show_climax_badge,
+        show_pack_badge,
         intent_badge,
         activity_badge,
         secondary_activity_badge,
