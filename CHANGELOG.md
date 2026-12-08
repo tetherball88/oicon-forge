@@ -1,5 +1,11 @@
 # Changelog
 
+## studio-v1.1.1
+
+### Fixed
+- **Desktop Studio Icon Editor Preview Crash (`DataView` TypeError)**: Fixed `TypeError: First argument to DataView constructor must be an ArrayBuffer` when opening or editing scene icons in the standalone `oiconforge.exe` Studio app. Added Tauri IPC origins (`ipc:`, `http://ipc.localhost`, `https://ipc.localhost`) to the production Content Security Policy `connect-src` directive so release builds stream 3D viewport, theme preview, and forged DDS frames over fast binary IPC instead of falling back to `postMessage`.
+- **Binary IPC Fallback Resilience**: Added defensive binary payload normalization in Studio's preview and Contact Sheet API calls so binary frame decoding continues working cleanly even if a user's system forces Tauri's `postMessage` IPC fallback.
+
 ## v1.1.0
 
 ### Added

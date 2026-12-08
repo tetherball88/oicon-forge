@@ -3,7 +3,10 @@ setlocal
 
 if "%~1"=="" (
     echo Usage: tag-push.bat ^<tag-name^>
-    echo Example: tag-push.bat v1.0.0
+    echo Examples:
+    echo   tag-push.bat v1.2.0         ^(Full release: SKSE + Studio^)
+    echo   tag-push.bat studio-v1.1.1  ^(Studio/CLI hotfix only^)
+    echo   tag-push.bat skse-v1.1.1    ^(SKSE plugin hotfix only^)
     exit /b 1
 )
 

@@ -2,6 +2,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Version,
 
+    [ValidateSet("auto", "all", "skse", "studio")]
+    [string]$Scope = "auto",
+
     [string]$BaseTag = "",
 
     [switch]$ApplyVersion
@@ -13,20 +16,33 @@ $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot  = Resolve-Path (Join-Path $ScriptDir "..\..\..\..") | Select-Object -ExpandProperty Path
 
-# Parse version: accept "v1.2.3", "1.2.3", "v1.2.3-beta.1", etc.
+# Parse version/tag: accept "v1.2.3", "1.2.3", "studio-v1.1.1", "skse-v1.1.1", "v1.2.0-beta.1", etc.
 $RawVersion = $Version.Trim()
-if ($RawVersion -notmatch '^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$') {
-    throw "Invalid version '$Version'. Expected semantic version like 'v1.0.0', '1.2.3', or 'v1.2.0-beta.1'."
+if ($RawVersion -notmatch '^(?:(studio|skse)-)?v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$') {
+    throw "Invalid version '$Version'. Expected semantic tag/version like 'v1.2.0', 'studio-v1.1.1', 'skse-v1.1.1', or 'v1.2.0-beta.1'."
 }
-$Major        = [int]$Matches[1]
-$Minor        = [int]$Matches[2]
-$Patch        = [int]$Matches[3]
-$PreRelease   = if ($Matches[4]) { $Matches[4] } else { "" }
+$TagPrefix    = if ($Matches[1]) { $Matches[1] } else { "" }
+$Major        = [int]$Matches[2]
+$Minor        = [int]$Matches[3]
+$Patch        = [int]$Matches[4]
+$PreRelease   = if ($Matches[5]) { $Matches[5] } else { "" }
 $CoreVersion  = "$Major.$Minor.$Patch"
 $CleanVersion = "$CoreVersion$PreRelease"
-$TagVersion   = "v$CleanVersion"
+$VersionTag   = "v$CleanVersion"
 $WinVersion   = "$Major.$Minor.$Patch.0"
 $RcCommaVer   = "$Major,$Minor,$Patch,0"
+
+if ($Scope -ne "auto" -and $TagPrefix -and $Scope -ne $TagPrefix) {
+    throw "Version '$Version' implies scope '$TagPrefix', which conflicts with -Scope '$Scope'."
+}
+$ResolvedScope = if ($Scope -ne "auto") { $Scope } elseif ($TagPrefix) { $TagPrefix } else { "all" }
+$IncludeSkse   = $ResolvedScope -in @("all", "skse")
+$IncludeStudio = $ResolvedScope -in @("all", "studio")
+$GitTag        = switch ($ResolvedScope) {
+    "studio" { "studio-$VersionTag" }
+    "skse"   { "skse-$VersionTag" }
+    default  { $VersionTag }
+}
 
 $script:FailCount = 0
 $script:WarnCount = 0
@@ -101,27 +117,34 @@ function Check-RegexValue {
 
 Write-Host ""
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host " OIconForge Release Audit / Prep -- $TagVersion (core $CoreVersion)" -ForegroundColor Cyan
+Write-Host " OIconForge Release Audit / Prep -- $GitTag (scope: $ResolvedScope, core $CoreVersion)" -ForegroundColor Cyan
 Write-Host " Repo: $RepoRoot" -ForegroundColor DarkGray
 Write-Host "============================================================" -ForegroundColor Cyan
 
 # ---------------------------------------------------------------------------
-# 1. Optional -ApplyVersion update across all 9 version files
+# 1. Optional -ApplyVersion update across in-scope version files
 # ---------------------------------------------------------------------------
 if ($ApplyVersion) {
     Write-Host ""
-    Write-Host "--- Applying version $CleanVersion ($TagVersion) ---" -ForegroundColor Cyan
+    Write-Host "--- Applying version $CleanVersion ($GitTag, scope=$ResolvedScope) ---" -ForegroundColor Cyan
 
-    $targets = @(
-        @{ Rel = "package.json";                    Pat = '("version"\s*:\s*")[^"]+(")';                              Rep = "`${1}$CleanVersion`${2}";      Label = "package.json version" }
-        @{ Rel = "src-tauri\Cargo.toml";            Pat = '(?s)(\[package\].*?^version\s*=\s*")[^"]+(")';             Rep = "`${1}$CleanVersion`${2}";      Label = "src-tauri/Cargo.toml version" }
-        @{ Rel = "src-tauri\tauri.conf.json";       Pat = '("version"\s*:\s*")[^"]+(")';                              Rep = "`${1}$CleanVersion`${2}";      Label = "tauri.conf.json version" }
-        @{ Rel = "src\components\TopBar.tsx";       Pat = '(\bv)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(\s*</span>)';       Rep = "`${1}$CleanVersion`${2}";      Label = "TopBar.tsx badge" }
-        @{ Rel = "skse-plugin\CMakeLists.txt";      Pat = '(project\s*\(\s*OIconForge\s+VERSION\s+)\d+\.\d+\.\d+';    Rep = "`${1}$CoreVersion";            Label = "CMakeLists.txt project VERSION" }
-        @{ Rel = "skse-plugin\vcpkg.json";          Pat = '("version-string"\s*:\s*")[^"]+(")';                       Rep = "`${1}$CleanVersion`${2}";      Label = "vcpkg.json version-string" }
-        @{ Rel = "skse-plugin\rust-core\Cargo.toml";Pat = '(?s)(\[package\].*?^version\s*=\s*")[^"]+(")';             Rep = "`${1}$CleanVersion`${2}";      Label = "rust-core/Cargo.toml version" }
-        @{ Rel = "skse-plugin\src\OStimApiHook.cpp";Pat = '(REL::Version\s*\()\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(\))';     Rep = "`${1}$Major, $Minor, $Patch`${2}"; Label = "OStimApiHook.cpp REL::Version" }
-    )
+    $targets = @()
+    if ($IncludeStudio) {
+        $targets += @(
+            @{ Rel = "package.json";              Pat = '("version"\s*:\s*")[^"]+(")';                        Rep = "`${1}$CleanVersion`${2}"; Label = "package.json version" }
+            @{ Rel = "src-tauri\Cargo.toml";      Pat = '(?s)(\[package\].*?^version\s*=\s*")[^"]+(")';       Rep = "`${1}$CleanVersion`${2}"; Label = "src-tauri/Cargo.toml version" }
+            @{ Rel = "src-tauri\tauri.conf.json"; Pat = '("version"\s*:\s*")[^"]+(")';                        Rep = "`${1}$CleanVersion`${2}"; Label = "tauri.conf.json version" }
+            @{ Rel = "src\components\TopBar.tsx"; Pat = '(\bv)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(\s*</span>)'; Rep = "`${1}$CleanVersion`${2}"; Label = "TopBar.tsx badge" }
+        )
+    }
+    if ($IncludeSkse) {
+        $targets += @(
+            @{ Rel = "skse-plugin\CMakeLists.txt";       Pat = '(project\s*\(\s*OIconForge\s+VERSION\s+)\d+\.\d+\.\d+'; Rep = "`${1}$CoreVersion";             Label = "CMakeLists.txt project VERSION" }
+            @{ Rel = "skse-plugin\vcpkg.json";           Pat = '("version-string"\s*:\s*")[^"]+(")';                    Rep = "`${1}$CleanVersion`${2}";       Label = "vcpkg.json version-string" }
+            @{ Rel = "skse-plugin\rust-core\Cargo.toml"; Pat = '(?s)(\[package\].*?^version\s*=\s*")[^"]+(")';          Rep = "`${1}$CleanVersion`${2}";       Label = "rust-core/Cargo.toml version" }
+            @{ Rel = "skse-plugin\src\OStimApiHook.cpp"; Pat = '(REL::Version\s*\()\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(\))';  Rep = "`${1}$Major, $Minor, $Patch`${2}"; Label = "OStimApiHook.cpp REL::Version" }
+        )
+    }
 
     foreach ($t in $targets) {
         $p = Join-Path $RepoRoot $t.Rel
@@ -133,22 +156,27 @@ if ($ApplyVersion) {
         }
     }
 
-    # Update skse-plugin/version.rc (4 version fields)
-    $rcPath = Join-Path $RepoRoot "skse-plugin\version.rc"
-    $rcRaw = [System.IO.File]::ReadAllText($rcPath)
-    $rcNew = $rcRaw
-    $rcNew = [regex]::Replace($rcNew, '(?m)^(\s*FILEVERSION\s+)\d+,\d+,\d+,\d+', "`${1}$RcCommaVer")
-    $rcNew = [regex]::Replace($rcNew, '(?m)^(\s*PRODUCTVERSION\s+)\d+,\d+,\d+,\d+', "`${1}$RcCommaVer")
-    $rcNew = [regex]::Replace($rcNew, '(VALUE\s+"FileVersion"\s*,\s*")[^"]+(")', "`${1}$WinVersion`${2}")
-    $rcNew = [regex]::Replace($rcNew, '(VALUE\s+"ProductVersion"\s*,\s*")[^"]+(")', "`${1}$WinVersion`${2}")
-    if ($rcNew -ne $rcRaw) {
-        Write-Utf8NoBom -Path $rcPath -Content $rcNew
-        Write-Check "INFO" "Updated skse-plugin\version.rc (FILEVERSION/PRODUCTVERSION -> $WinVersion)"
-    } else {
-        Write-Check "INFO" "Unchanged skse-plugin\version.rc (already $WinVersion)"
+    if ($IncludeSkse) {
+        # Update skse-plugin/version.rc (4 version fields)
+        $rcPath = Join-Path $RepoRoot "skse-plugin\version.rc"
+        $rcRaw = [System.IO.File]::ReadAllText($rcPath)
+        $rcNew = $rcRaw
+        $rcNew = [regex]::Replace($rcNew, '(?m)^(\s*FILEVERSION\s+)\d+,\d+,\d+,\d+', "`${1}$RcCommaVer")
+        $rcNew = [regex]::Replace($rcNew, '(?m)^(\s*PRODUCTVERSION\s+)\d+,\d+,\d+,\d+', "`${1}$RcCommaVer")
+        $rcNew = [regex]::Replace($rcNew, '(VALUE\s+"FileVersion"\s*,\s*")[^"]+(")', "`${1}$WinVersion`${2}")
+        $rcNew = [regex]::Replace($rcNew, '(VALUE\s+"ProductVersion"\s*,\s*")[^"]+(")', "`${1}$WinVersion`${2}")
+        if ($rcNew -ne $rcRaw) {
+            Write-Utf8NoBom -Path $rcPath -Content $rcNew
+            Write-Check "INFO" "Updated skse-plugin\version.rc (FILEVERSION/PRODUCTVERSION -> $WinVersion)"
+        } else {
+            Write-Check "INFO" "Unchanged skse-plugin\version.rc (already $WinVersion)"
+        }
     }
 
-    Write-Check "WARN" "Remember to rebuild OIconForge.dll, oiconforge.exe, and oiconforge-cli.exe after bumping versions."
+    $rebuildList = @()
+    if ($IncludeSkse) { $rebuildList += "OIconForge.dll" }
+    if ($IncludeStudio) { $rebuildList += @("oiconforge.exe", "oiconforge-cli.exe") }
+    Write-Check "WARN" "Remember to rebuild $($rebuildList -join ', ') after bumping versions."
 }
 
 # ---------------------------------------------------------------------------
@@ -214,11 +242,11 @@ if (Test-Path -LiteralPath $gitDir) {
             }
         }
 
-        $tagCheck = Invoke-GitSafe @("tag", "-l", $TagVersion)
+        $tagCheck = Invoke-GitSafe @("tag", "-l", $GitTag)
         if ($tagCheck.ExitCode -eq 0 -and $tagCheck.Output.Count -gt 0) {
-            Write-Check "WARN" "Git tag '$TagVersion' already exists locally."
+            Write-Check "WARN" "Git tag '$GitTag' already exists locally."
         } else {
-            Write-Check "PASS" "Git tag '$TagVersion' is available."
+            Write-Check "PASS" "Git tag '$GitTag' is available."
         }
     } finally {
         Pop-Location
@@ -228,23 +256,55 @@ if (Test-Path -LiteralPath $gitDir) {
 }
 
 # ---------------------------------------------------------------------------
-# 3. Version Synchronization Audit (9 files)
+# 3. Version Synchronization Audit (in-scope files + MAJOR.MINOR alignment)
 # ---------------------------------------------------------------------------
 Write-Host ""
-Write-Host "--- Version Metadata Sync ---" -ForegroundColor Cyan
+Write-Host "--- Version Metadata Sync ($ResolvedScope) ---" -ForegroundColor Cyan
 
-Check-RegexValue "package.json"                     '"version"\s*:\s*"([^"]+)"'                                  $CleanVersion "version"
-Check-RegexValue "src-tauri\Cargo.toml"             '(?s)\[package\].*?^version\s*=\s*"([^"]+)"'                 $CleanVersion "package.version"
-Check-RegexValue "src-tauri\tauri.conf.json"        '"version"\s*:\s*"([^"]+)"'                                  $CleanVersion "version"
-Check-RegexValue "src\components\TopBar.tsx"        '\b(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*</span>'           $TagVersion   "UI badge"
-Check-RegexValue "skse-plugin\CMakeLists.txt"       'project\s*\(\s*OIconForge\s+VERSION\s+(\d+\.\d+\.\d+)'      $CoreVersion  "CMake VERSION"
-Check-RegexValue "skse-plugin\version.rc"           '^\s*FILEVERSION\s+(\d+,\d+,\d+,\d+)'                        $RcCommaVer   "FILEVERSION"
-Check-RegexValue "skse-plugin\version.rc"           '^\s*PRODUCTVERSION\s+(\d+,\d+,\d+,\d+)'                     $RcCommaVer   "PRODUCTVERSION"
-Check-RegexValue "skse-plugin\version.rc"           'VALUE\s+"FileVersion"\s*,\s*"([^"]+)"'                      $WinVersion   "FileVersion"
-Check-RegexValue "skse-plugin\version.rc"           'VALUE\s+"ProductVersion"\s*,\s*"([^"]+)"'                   $WinVersion   "ProductVersion"
-Check-RegexValue "skse-plugin\vcpkg.json"           '"version-string"\s*:\s*"([^"]+)"'                           $CleanVersion "version-string"
-Check-RegexValue "skse-plugin\rust-core\Cargo.toml" '(?s)\[package\].*?^version\s*=\s*"([^"]+)"'                 $CleanVersion "package.version"
-Check-RegexValue "skse-plugin\src\OStimApiHook.cpp" 'REL::Version\s*\(\s*(\d+\s*,\s*\d+\s*,\s*\d+)\s*\)'         "$Major, $Minor, $Patch" "REL::Version"
+if ($IncludeStudio) {
+    Check-RegexValue "package.json"              '"version"\s*:\s*"([^"]+)"'                                  $CleanVersion "version"
+    Check-RegexValue "src-tauri\Cargo.toml"      '(?s)\[package\].*?^version\s*=\s*"([^"]+)"'                 $CleanVersion "package.version"
+    Check-RegexValue "src-tauri\tauri.conf.json" '"version"\s*:\s*"([^"]+)"'                                  $CleanVersion "version"
+    Check-RegexValue "src\components\TopBar.tsx" '\b(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*</span>'           $VersionTag   "UI badge"
+}
+if ($IncludeSkse) {
+    Check-RegexValue "skse-plugin\CMakeLists.txt"       'project\s*\(\s*OIconForge\s+VERSION\s+(\d+\.\d+\.\d+)' $CoreVersion  "CMake VERSION"
+    Check-RegexValue "skse-plugin\version.rc"           '^\s*FILEVERSION\s+(\d+,\d+,\d+,\d+)'                   $RcCommaVer   "FILEVERSION"
+    Check-RegexValue "skse-plugin\version.rc"           '^\s*PRODUCTVERSION\s+(\d+,\d+,\d+,\d+)'                $RcCommaVer   "PRODUCTVERSION"
+    Check-RegexValue "skse-plugin\version.rc"           'VALUE\s+"FileVersion"\s*,\s*"([^"]+)"'                 $WinVersion   "FileVersion"
+    Check-RegexValue "skse-plugin\version.rc"           'VALUE\s+"ProductVersion"\s*,\s*"([^"]+)"'              $WinVersion   "ProductVersion"
+    Check-RegexValue "skse-plugin\vcpkg.json"           '"version-string"\s*:\s*"([^"]+)"'                      $CleanVersion "version-string"
+    Check-RegexValue "skse-plugin\rust-core\Cargo.toml" '(?s)\[package\].*?^version\s*=\s*"([^"]+)"'            $CleanVersion "package.version"
+    Check-RegexValue "skse-plugin\src\OStimApiHook.cpp" 'REL::Version\s*\(\s*(\d+\s*,\s*\d+\s*,\s*\d+)\s*\)'    "$Major, $Minor, $Patch" "REL::Version"
+}
+
+if ($ResolvedScope -eq "studio") {
+    $cmakePath = Join-Path $RepoRoot "skse-plugin\CMakeLists.txt"
+    if (Test-Path -LiteralPath $cmakePath -PathType Leaf) {
+        $mOther = [regex]::Match([System.IO.File]::ReadAllText($cmakePath), 'project\s*\(\s*OIconForge\s+VERSION\s+(\d+)\.(\d+)\.(\d+)')
+        if ($mOther.Success) {
+            $otherVer = "$($mOther.Groups[1].Value).$($mOther.Groups[2].Value).$($mOther.Groups[3].Value)"
+            if ([int]$mOther.Groups[1].Value -eq $Major -and [int]$mOther.Groups[2].Value -eq $Minor) {
+                Write-Check "PASS" "Component MAJOR.MINOR alignment: Studio $CleanVersion matches SKSE $otherVer"
+            } else {
+                Write-Check "WARN" "Component MAJOR.MINOR differs (Studio $CleanVersion vs SKSE $otherVer) -- feature releases touching rendering/overrides should use unified tag '$VersionTag'."
+            }
+        }
+    }
+} elseif ($ResolvedScope -eq "skse") {
+    $pkgPath = Join-Path $RepoRoot "package.json"
+    if (Test-Path -LiteralPath $pkgPath -PathType Leaf) {
+        $mOther = [regex]::Match([System.IO.File]::ReadAllText($pkgPath), '"version"\s*:\s*"(\d+)\.(\d+)\.(\d+)[^"]*"')
+        if ($mOther.Success) {
+            $otherVer = "$($mOther.Groups[1].Value).$($mOther.Groups[2].Value).$($mOther.Groups[3].Value)"
+            if ([int]$mOther.Groups[1].Value -eq $Major -and [int]$mOther.Groups[2].Value -eq $Minor) {
+                Write-Check "PASS" "Component MAJOR.MINOR alignment: SKSE $CleanVersion matches Studio $otherVer"
+            } else {
+                Write-Check "WARN" "Component MAJOR.MINOR differs (SKSE $CleanVersion vs Studio $otherVer) -- feature releases touching rendering/overrides should use unified tag '$VersionTag'."
+            }
+        }
+    }
+}
 
 # ---------------------------------------------------------------------------
 # 4. Changelog & Required Files
@@ -257,11 +317,23 @@ if (Test-Path -LiteralPath $changelogPath -PathType Leaf) {
     $clLines = Get-Content -LiteralPath $changelogPath
     $inSection = $false
     $sectionBody = @()
+    $acceptedHeaders = if ($ResolvedScope -eq "all") {
+        @($VersionTag, $CleanVersion)
+    } else {
+        @($GitTag)
+    }
     foreach ($line in $clLines) {
         if ($line -match '^##\s+(.+?)\s*$') {
             if ($inSection) { break }
             $hdr = $Matches[1].Trim()
-            if ($hdr -eq $TagVersion -or $hdr -eq $CleanVersion -or $hdr.StartsWith("$TagVersion ") -or $hdr.StartsWith("$TagVersion-") -or $hdr.StartsWith("$CleanVersion ") -or $hdr.StartsWith("$CleanVersion-")) {
+            $matched = $false
+            foreach ($cand in $acceptedHeaders) {
+                if ($hdr -eq $cand -or $hdr.StartsWith("$cand ") -or $hdr.StartsWith("$cand-")) {
+                    $matched = $true
+                    break
+                }
+            }
+            if ($matched) {
                 $inSection = $true
                 continue
             }
@@ -272,11 +344,11 @@ if (Test-Path -LiteralPath $changelogPath -PathType Leaf) {
         }
     }
     if ($inSection -and $sectionBody.Count -gt 0) {
-        Write-Check "PASS" "CHANGELOG.md has non-empty section for $TagVersion ($($sectionBody.Count) non-empty lines)"
+        Write-Check "PASS" "CHANGELOG.md has non-empty section for $GitTag ($($sectionBody.Count) non-empty lines)"
     } elseif ($inSection) {
-        Write-Check "FAIL" "CHANGELOG.md section for $TagVersion is empty"
+        Write-Check "FAIL" "CHANGELOG.md section for $GitTag is empty"
     } else {
-        Write-Check "FAIL" "CHANGELOG.md is missing a '## $TagVersion' section"
+        Write-Check "FAIL" "CHANGELOG.md is missing a '## $GitTag' section"
     }
 } else {
     Write-Check "FAIL" "CHANGELOG.md not found"
@@ -289,15 +361,23 @@ $requiredFiles = @(
     "NEXUS_DESCRIPTION.bbcode",
     "tag-push.bat",
     "scripts\package-release.ps1",
-    ".github\workflows\main-release.yml",
-    "skse-plugin\README.md",
-    "skse-plugin\config\OIconForge.ini",
-    "skse-plugin\dist\SKSE\Plugins\OIconForge.ini",
-    "skse-plugin\dist\SKSE\Plugins\OIconForge.dll",
-    "skse-plugin\include\OIconForge_PublicAPI.h",
-    "bin\oiconforge.exe",
-    "bin\oiconforge-cli.exe"
+    ".github\workflows\main-release.yml"
 )
+if ($IncludeSkse) {
+    $requiredFiles += @(
+        "skse-plugin\README.md",
+        "skse-plugin\config\OIconForge.ini",
+        "skse-plugin\dist\SKSE\Plugins\OIconForge.ini",
+        "skse-plugin\dist\SKSE\Plugins\OIconForge.dll",
+        "skse-plugin\include\OIconForge_PublicAPI.h"
+    )
+}
+if ($IncludeStudio) {
+    $requiredFiles += @(
+        "bin\oiconforge.exe",
+        "bin\oiconforge-cli.exe"
+    )
+}
 
 foreach ($rf in $requiredFiles) {
     $full = Join-Path $RepoRoot $rf
@@ -314,23 +394,27 @@ foreach ($rf in $requiredFiles) {
 Write-Host ""
 Write-Host "--- License & Legal Hygiene ---" -ForegroundColor Cyan
 
-$clibRoot = if ($env:COMMONLIB_SSE_FOLDER -and (Test-Path -LiteralPath $env:COMMONLIB_SSE_FOLDER)) {
-    $env:COMMONLIB_SSE_FOLDER
-} elseif (Test-Path -LiteralPath "E:/Skyrim/development/mods/_Sources/CommonLibVR") {
-    "E:/Skyrim/development/mods/_Sources/CommonLibVR"
-} else {
-    Join-Path $RepoRoot "skse-plugin\extern\CommonLibSSE-NG"
-}
-$gplFiles = @("COPYING", "COPYING.txt") | Where-Object { Test-Path -LiteralPath (Join-Path $clibRoot $_) }
-if ($gplFiles.Count -gt 0) {
-    Write-Check "FAIL" "GPL file(s) found in CommonLib at '$clibRoot': $($gplFiles -join ', ')! Must use MIT CommonLib."
-} else {
-    $clibLic = Join-Path $clibRoot "LICENSE"
-    if ((Test-Path -LiteralPath $clibLic) -and ((Get-Content -LiteralPath $clibLic -Raw) -match 'MIT License')) {
-        Write-Check "PASS" "CommonLib at '$clibRoot' is verified MIT-licensed (no COPYING/COPYING.txt)"
+if ($IncludeSkse) {
+    $clibRoot = if ($env:COMMONLIB_SSE_FOLDER -and (Test-Path -LiteralPath $env:COMMONLIB_SSE_FOLDER)) {
+        $env:COMMONLIB_SSE_FOLDER
+    } elseif (Test-Path -LiteralPath "E:/Skyrim/development/mods/_Sources/CommonLibVR") {
+        "E:/Skyrim/development/mods/_Sources/CommonLibVR"
     } else {
-        Write-Check "FAIL" "CommonLib LICENSE missing at '$clibLic' or does not contain MIT License text"
+        Join-Path $RepoRoot "skse-plugin\extern\CommonLibSSE-NG"
     }
+    $gplFiles = @("COPYING", "COPYING.txt") | Where-Object { Test-Path -LiteralPath (Join-Path $clibRoot $_) }
+    if ($gplFiles.Count -gt 0) {
+        Write-Check "FAIL" "GPL file(s) found in CommonLib at '$clibRoot': $($gplFiles -join ', ')! Must use MIT CommonLib."
+    } else {
+        $clibLic = Join-Path $clibRoot "LICENSE"
+        if ((Test-Path -LiteralPath $clibLic) -and ((Get-Content -LiteralPath $clibLic -Raw) -match 'MIT License')) {
+            Write-Check "PASS" "CommonLib at '$clibRoot' is verified MIT-licensed (no COPYING/COPYING.txt)"
+        } else {
+            Write-Check "FAIL" "CommonLib LICENSE missing at '$clibLic' or does not contain MIT License text"
+        }
+    }
+} else {
+    Write-Check "INFO" "Skipping CommonLib license check (scope=$ResolvedScope)"
 }
 
 $rootLic = Join-Path $RepoRoot "LICENSE"
@@ -346,188 +430,196 @@ if ((Test-Path -LiteralPath $rootLic) -and ((Get-Content -LiteralPath $rootLic -
 Write-Host ""
 Write-Host "--- SKSE Dist & Theme Symbols Hygiene ---" -ForegroundColor Cyan
 
-$cfgIni  = Join-Path $RepoRoot "skse-plugin\config\OIconForge.ini"
-$distIni = Join-Path $RepoRoot "skse-plugin\dist\SKSE\Plugins\OIconForge.ini"
-if ((Test-Path -LiteralPath $cfgIni) -and (Test-Path -LiteralPath $distIni)) {
-    $h1 = (Get-FileHash -LiteralPath $cfgIni -Algorithm SHA256).Hash
-    $h2 = (Get-FileHash -LiteralPath $distIni -Algorithm SHA256).Hash
-    if ($h1 -eq $h2) {
-        Write-Check "PASS" "skse-plugin/dist/SKSE/Plugins/OIconForge.ini matches config/OIconForge.ini"
-    } else {
-        Write-Check "FAIL" "OIconForge.ini mismatch between skse-plugin/config/ and skse-plugin/dist/SKSE/Plugins/"
+if ($IncludeSkse) {
+    $cfgIni  = Join-Path $RepoRoot "skse-plugin\config\OIconForge.ini"
+    $distIni = Join-Path $RepoRoot "skse-plugin\dist\SKSE\Plugins\OIconForge.ini"
+    if ((Test-Path -LiteralPath $cfgIni) -and (Test-Path -LiteralPath $distIni)) {
+        $h1 = (Get-FileHash -LiteralPath $cfgIni -Algorithm SHA256).Hash
+        $h2 = (Get-FileHash -LiteralPath $distIni -Algorithm SHA256).Hash
+        if ($h1 -eq $h2) {
+            Write-Check "PASS" "skse-plugin/dist/SKSE/Plugins/OIconForge.ini matches config/OIconForge.ini"
+        } else {
+            Write-Check "FAIL" "OIconForge.ini mismatch between skse-plugin/config/ and skse-plugin/dist/SKSE/Plugins/"
+        }
     }
-}
 
-$expectedThemes = @("clay", "minimal-white", "neon", "ostim", "parchment", "skyrim-gold")
-$expectedCoreSubdirs = @("action", "clothes", "detail", "objects", "positional", "symbols")
-$iconsBase = Join-Path $RepoRoot "skse-plugin\dist\Interface\OStim\icons\OIconForge"
-$totalCoreIcons = 0
-$missingCore = @()
-foreach ($th in $expectedThemes) {
-    $ostimDir = Join-Path $iconsBase "$th\OStim"
-    if (-not (Test-Path -LiteralPath $ostimDir -PathType Container)) {
-        $missingCore += "$th (missing OStim dir)"
-        continue
-    }
-    foreach ($sub in $expectedCoreSubdirs) {
-        $subDir = Join-Path $ostimDir $sub
-        if (-not (Test-Path -LiteralPath $subDir -PathType Container)) {
-            $missingCore += "$th/OStim/$sub (missing)"
+    $expectedThemes = @("clay", "minimal-white", "neon", "ostim", "parchment", "skyrim-gold")
+    $expectedCoreSubdirs = @("action", "clothes", "detail", "objects", "positional", "symbols")
+    $iconsBase = Join-Path $RepoRoot "skse-plugin\dist\Interface\OStim\icons\OIconForge"
+    $totalCoreIcons = 0
+    $missingCore = @()
+    foreach ($th in $expectedThemes) {
+        $ostimDir = Join-Path $iconsBase "$th\OStim"
+        if (-not (Test-Path -LiteralPath $ostimDir -PathType Container)) {
+            $missingCore += "$th (missing OStim dir)"
             continue
         }
-        $cnt = (Get-ChildItem -LiteralPath $subDir -Recurse -File -Filter "*.dds").Count
-        $totalCoreIcons += $cnt
-        if ($cnt -eq 0) {
-            $missingCore += "$th/OStim/$sub (0 .dds)"
+        foreach ($sub in $expectedCoreSubdirs) {
+            $subDir = Join-Path $ostimDir $sub
+            if (-not (Test-Path -LiteralPath $subDir -PathType Container)) {
+                $missingCore += "$th/OStim/$sub (missing)"
+                continue
+            }
+            $cnt = (Get-ChildItem -LiteralPath $subDir -Recurse -File -Filter "*.dds").Count
+            $totalCoreIcons += $cnt
+            if ($cnt -eq 0) {
+                $missingCore += "$th/OStim/$sub (0 .dds)"
+            }
         }
     }
-}
-if ($missingCore.Count -eq 0) {
-    Write-Check "PASS" "All 6 themes have full OStim core icons in skse-plugin/dist ($totalCoreIcons .dds total across $($expectedCoreSubdirs -join '/'))"
-} else {
-    Write-Check "FAIL" "Missing OStim core icons in skse-plugin/dist: $($missingCore -join ', ')"
-}
+    if ($missingCore.Count -eq 0) {
+        Write-Check "PASS" "All 6 themes have full OStim core icons in skse-plugin/dist ($totalCoreIcons .dds total across $($expectedCoreSubdirs -join '/'))"
+    } else {
+        Write-Check "FAIL" "Missing OStim core icons in skse-plugin/dist: $($missingCore -join ', ')"
+    }
 
-$distRoot = Join-Path $RepoRoot "skse-plugin\dist"
-if (Test-Path -LiteralPath (Join-Path $iconsBase "Auto")) {
-    Write-Check "FAIL" "Stray generated cache directory found: skse-plugin/dist/Interface/OStim/icons/OIconForge/Auto"
-} else {
-    Write-Check "PASS" "No stray OIconForge/Auto cache in skse-plugin/dist"
-}
+    $distRoot = Join-Path $RepoRoot "skse-plugin\dist"
+    if (Test-Path -LiteralPath (Join-Path $iconsBase "Auto")) {
+        Write-Check "FAIL" "Stray generated cache directory found: skse-plugin/dist/Interface/OStim/icons/OIconForge/Auto"
+    } else {
+        Write-Check "PASS" "No stray OIconForge/Auto cache in skse-plugin/dist"
+    }
 
-$distOverrides = Join-Path $distRoot "SKSE\Plugins\OIconForge\overrides"
-if (Test-Path -LiteralPath $distOverrides) {
-    $ovFiles = Get-ChildItem -LiteralPath $distOverrides -Recurse -File
-    if ($ovFiles.Count -gt 0) {
-        Write-Check "FAIL" "Unexpected overrides in skse-plugin/dist ($($ovFiles.Count) file(s)); overrides belong per animation pack, not in the base SKSE zip."
+    $distOverrides = Join-Path $distRoot "SKSE\Plugins\OIconForge\overrides"
+    if (Test-Path -LiteralPath $distOverrides) {
+        $ovFiles = Get-ChildItem -LiteralPath $distOverrides -Recurse -File
+        if ($ovFiles.Count -gt 0) {
+            Write-Check "FAIL" "Unexpected overrides in skse-plugin/dist ($($ovFiles.Count) file(s)); overrides belong per animation pack, not in the base SKSE zip."
+        } else {
+            Write-Check "PASS" "No stray overrides in skse-plugin/dist"
+        }
     } else {
         Write-Check "PASS" "No stray overrides in skse-plugin/dist"
     }
-} else {
-    Write-Check "PASS" "No stray overrides in skse-plugin/dist"
-}
 
-$junkFiles = Get-ChildItem -LiteralPath $distRoot -Recurse -File | Where-Object {
-    $_.Extension -in @(".pdb", ".log", ".tmp", ".bak", ".exp", ".lib")
-}
-if ($junkFiles.Count -gt 0) {
-    Write-Check "FAIL" "Stray debug/temp files in skse-plugin/dist: $(($junkFiles | Select-Object -ExpandProperty Name) -join ', ')"
+    $junkFiles = Get-ChildItem -LiteralPath $distRoot -Recurse -File | Where-Object {
+        $_.Extension -in @(".pdb", ".log", ".tmp", ".bak", ".exp", ".lib")
+    }
+    if ($junkFiles.Count -gt 0) {
+        Write-Check "FAIL" "Stray debug/temp files in skse-plugin/dist: $(($junkFiles | Select-Object -ExpandProperty Name) -join ', ')"
+    } else {
+        Write-Check "PASS" "No debug/temp junk files (.pdb/.log/.tmp/.bak) in skse-plugin/dist"
+    }
 } else {
-    Write-Check "PASS" "No debug/temp junk files (.pdb/.log/.tmp/.bak) in skse-plugin/dist"
+    Write-Check "INFO" "Skipping SKSE dist hygiene checks (scope=$ResolvedScope)"
 }
 
 # ---------------------------------------------------------------------------
 # 7. Binary Freshness & Embedded Version Metadata
 # ---------------------------------------------------------------------------
 Write-Host ""
-Write-Host "--- Binary Freshness & Embedded Metadata ---" -ForegroundColor Cyan
+Write-Host "--- Binary Freshness & Embedded Metadata ($ResolvedScope) ---" -ForegroundColor Cyan
 
-$distDll  = Join-Path $RepoRoot "skse-plugin\dist\SKSE\Plugins\OIconForge.dll"
-$buildDll = Join-Path $RepoRoot "skse-plugin\build\release\Release\OIconForge.dll"
+if ($IncludeSkse) {
+    $distDll  = Join-Path $RepoRoot "skse-plugin\dist\SKSE\Plugins\OIconForge.dll"
+    $buildDll = Join-Path $RepoRoot "skse-plugin\build\release\Release\OIconForge.dll"
 
-if (Test-Path -LiteralPath $distDll) {
-    $fvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($distDll)
-    if ($fvi.FileVersion -eq $WinVersion) {
-        Write-Check "PASS" "OIconForge.dll FileVersion = $($fvi.FileVersion)"
-    } else {
-        Write-Check "FAIL" "OIconForge.dll FileVersion = '$($fvi.FileVersion)' (expected '$WinVersion') -- rebuild SKSE plugin!"
-    }
-    if ($fvi.CompanyName -eq "tetherball88") {
-        Write-Check "PASS" "OIconForge.dll CompanyName = $($fvi.CompanyName)"
-    } else {
-        Write-Check "FAIL" "OIconForge.dll CompanyName = '$($fvi.CompanyName)' (expected 'tetherball88')"
-    }
-
-    if (Test-Path -LiteralPath $buildDll) {
-        $hDist  = (Get-FileHash -LiteralPath $distDll -Algorithm SHA256).Hash
-        $hBuild = (Get-FileHash -LiteralPath $buildDll -Algorithm SHA256).Hash
-        if ($hDist -eq $hBuild) {
-            Write-Check "PASS" "dist OIconForge.dll matches build/release/Release/OIconForge.dll (SHA-256)"
+    if (Test-Path -LiteralPath $distDll) {
+        $fvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($distDll)
+        if ($fvi.FileVersion -eq $WinVersion) {
+            Write-Check "PASS" "OIconForge.dll FileVersion = $($fvi.FileVersion)"
         } else {
-            Write-Check "FAIL" "dist OIconForge.dll differs from build/release/Release/OIconForge.dll -- re-run build-all.ps1!"
+            Write-Check "FAIL" "OIconForge.dll FileVersion = '$($fvi.FileVersion)' (expected '$WinVersion') -- rebuild SKSE plugin!"
         }
-    }
+        if ($fvi.CompanyName -eq "tetherball88") {
+            Write-Check "PASS" "OIconForge.dll CompanyName = $($fvi.CompanyName)"
+        } else {
+            Write-Check "FAIL" "OIconForge.dll CompanyName = '$($fvi.CompanyName)' (expected 'tetherball88')"
+        }
 
-    $dllTime = (Get-Item -LiteralPath $distDll).LastWriteTimeUtc
-    $skseSrcDirs = @(
-        (Join-Path $RepoRoot "skse-plugin\src"),
-        (Join-Path $RepoRoot "skse-plugin\include"),
-        (Join-Path $RepoRoot "skse-plugin\rust-core\src"),
-        (Join-Path $RepoRoot "src-tauri\src\core")
-    )
-    $newerSkse = @()
-    foreach ($d in $skseSrcDirs) {
-        if (Test-Path -LiteralPath $d) {
-            $newerSkse += Get-ChildItem -LiteralPath $d -Recurse -File | Where-Object { $_.LastWriteTimeUtc -gt $dllTime }
+        if (Test-Path -LiteralPath $buildDll) {
+            $hDist  = (Get-FileHash -LiteralPath $distDll -Algorithm SHA256).Hash
+            $hBuild = (Get-FileHash -LiteralPath $buildDll -Algorithm SHA256).Hash
+            if ($hDist -eq $hBuild) {
+                Write-Check "PASS" "dist OIconForge.dll matches build/release/Release/OIconForge.dll (SHA-256)"
+            } else {
+                Write-Check "FAIL" "dist OIconForge.dll differs from build/release/Release/OIconForge.dll -- re-run build-all.ps1!"
+            }
         }
-    }
-    if ($newerSkse.Count -gt 0) {
-        Write-Check "FAIL" "OIconForge.dll is older than $($newerSkse.Count) source file(s) (e.g. $($newerSkse[0].Name)) -- rebuild required!"
-    } else {
-        Write-Check "PASS" "OIconForge.dll is newer than all SKSE C++/Rust core sources"
+
+        $dllTime = (Get-Item -LiteralPath $distDll).LastWriteTimeUtc
+        $skseSrcDirs = @(
+            (Join-Path $RepoRoot "skse-plugin\src"),
+            (Join-Path $RepoRoot "skse-plugin\include"),
+            (Join-Path $RepoRoot "skse-plugin\rust-core\src"),
+            (Join-Path $RepoRoot "src-tauri\src\core")
+        )
+        $newerSkse = @()
+        foreach ($d in $skseSrcDirs) {
+            if (Test-Path -LiteralPath $d) {
+                $newerSkse += Get-ChildItem -LiteralPath $d -Recurse -File | Where-Object { $_.LastWriteTimeUtc -gt $dllTime }
+            }
+        }
+        if ($newerSkse.Count -gt 0) {
+            Write-Check "FAIL" "OIconForge.dll is older than $($newerSkse.Count) source file(s) (e.g. $($newerSkse[0].Name)) -- rebuild required!"
+        } else {
+            Write-Check "PASS" "OIconForge.dll is newer than all SKSE C++/Rust core sources"
+        }
     }
 }
 
-$guiExe      = Join-Path $RepoRoot "bin\oiconforge.exe"
-$cliExe      = Join-Path $RepoRoot "bin\oiconforge-cli.exe"
-$buildGuiExe = Join-Path $RepoRoot "src-tauri\target\release\oiconforge.exe"
-$buildCliExe = Join-Path $RepoRoot "src-tauri\target\release\oiconforge-cli.exe"
+if ($IncludeStudio) {
+    $guiExe      = Join-Path $RepoRoot "bin\oiconforge.exe"
+    $cliExe      = Join-Path $RepoRoot "bin\oiconforge-cli.exe"
+    $buildGuiExe = Join-Path $RepoRoot "src-tauri\target\release\oiconforge.exe"
+    $buildCliExe = Join-Path $RepoRoot "src-tauri\target\release\oiconforge-cli.exe"
 
-if (Test-Path -LiteralPath $guiExe) {
-    $guiFvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($guiExe)
-    $guiTriplet = "$($guiFvi.FileMajorPart).$($guiFvi.FileMinorPart).$($guiFvi.FileBuildPart)"
-    if ($guiTriplet -eq $CoreVersion) {
-        Write-Check "PASS" "bin/oiconforge.exe embedded version = $guiTriplet ($($guiFvi.FileVersion))"
-    } else {
-        Write-Check "FAIL" "bin/oiconforge.exe embedded version = '$guiTriplet' (expected '$CoreVersion') -- rebuild & sync bin/!"
-    }
-
-    if (Test-Path -LiteralPath $buildGuiExe) {
-        $hBin   = (Get-FileHash -LiteralPath $guiExe -Algorithm SHA256).Hash
-        $hBuild = (Get-FileHash -LiteralPath $buildGuiExe -Algorithm SHA256).Hash
-        if ($hBin -eq $hBuild) {
-            Write-Check "PASS" "bin/oiconforge.exe matches src-tauri/target/release/oiconforge.exe (SHA-256)"
+    if (Test-Path -LiteralPath $guiExe) {
+        $guiFvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($guiExe)
+        $guiTriplet = "$($guiFvi.FileMajorPart).$($guiFvi.FileMinorPart).$($guiFvi.FileBuildPart)"
+        if ($guiTriplet -eq $CoreVersion) {
+            Write-Check "PASS" "bin/oiconforge.exe embedded version = $guiTriplet ($($guiFvi.FileVersion))"
         } else {
-            Write-Check "FAIL" "bin/oiconforge.exe differs from src-tauri/target/release/oiconforge.exe -- sync bin/!"
+            Write-Check "FAIL" "bin/oiconforge.exe embedded version = '$guiTriplet' (expected '$CoreVersion') -- rebuild & sync bin/!"
         }
-    }
 
-    $guiTime = (Get-Item -LiteralPath $guiExe).LastWriteTimeUtc
-    $guiSrcDirs = @(
-        (Join-Path $RepoRoot "src"),
-        (Join-Path $RepoRoot "src-tauri\src")
-    )
-    $newerGui = @()
-    foreach ($d in $guiSrcDirs) {
-        if (Test-Path -LiteralPath $d) {
-            $newerGui += Get-ChildItem -LiteralPath $d -Recurse -File | Where-Object { $_.LastWriteTimeUtc -gt $guiTime }
+        if (Test-Path -LiteralPath $buildGuiExe) {
+            $hBin   = (Get-FileHash -LiteralPath $guiExe -Algorithm SHA256).Hash
+            $hBuild = (Get-FileHash -LiteralPath $buildGuiExe -Algorithm SHA256).Hash
+            if ($hBin -eq $hBuild) {
+                Write-Check "PASS" "bin/oiconforge.exe matches src-tauri/target/release/oiconforge.exe (SHA-256)"
+            } else {
+                Write-Check "FAIL" "bin/oiconforge.exe differs from src-tauri/target/release/oiconforge.exe -- sync bin/!"
+            }
         }
-    }
-    if ($newerGui.Count -gt 0) {
-        Write-Check "FAIL" "bin/oiconforge.exe is older than $($newerGui.Count) source file(s) (e.g. $($newerGui[0].Name)) -- rebuild required!"
-    } else {
-        Write-Check "PASS" "bin/oiconforge.exe is newer than all frontend & Rust sources"
-    }
-}
 
-if (Test-Path -LiteralPath $cliExe) {
-    if (Test-Path -LiteralPath $buildCliExe) {
-        $hBin   = (Get-FileHash -LiteralPath $cliExe -Algorithm SHA256).Hash
-        $hBuild = (Get-FileHash -LiteralPath $buildCliExe -Algorithm SHA256).Hash
-        if ($hBin -eq $hBuild) {
-            Write-Check "PASS" "bin/oiconforge-cli.exe matches src-tauri/target/release/oiconforge-cli.exe (SHA-256)"
+        $guiTime = (Get-Item -LiteralPath $guiExe).LastWriteTimeUtc
+        $guiSrcDirs = @(
+            (Join-Path $RepoRoot "src"),
+            (Join-Path $RepoRoot "src-tauri\src")
+        )
+        $newerGui = @()
+        foreach ($d in $guiSrcDirs) {
+            if (Test-Path -LiteralPath $d) {
+                $newerGui += Get-ChildItem -LiteralPath $d -Recurse -File | Where-Object { $_.LastWriteTimeUtc -gt $guiTime }
+            }
+        }
+        if ($newerGui.Count -gt 0) {
+            Write-Check "FAIL" "bin/oiconforge.exe is older than $($newerGui.Count) source file(s) (e.g. $($newerGui[0].Name)) -- rebuild required!"
         } else {
-            Write-Check "FAIL" "bin/oiconforge-cli.exe differs from src-tauri/target/release/oiconforge-cli.exe -- sync bin/!"
+            Write-Check "PASS" "bin/oiconforge.exe is newer than all frontend & Rust sources"
         }
     }
 
-    $cliTime = (Get-Item -LiteralPath $cliExe).LastWriteTimeUtc
-    $newerCli = Get-ChildItem -LiteralPath (Join-Path $RepoRoot "src-tauri\src") -Recurse -File |
-        Where-Object { $_.LastWriteTimeUtc -gt $cliTime }
-    if ($newerCli.Count -gt 0) {
-        Write-Check "FAIL" "bin/oiconforge-cli.exe is older than $($newerCli.Count) Rust source file(s) (e.g. $($newerCli[0].Name)) -- rebuild required!"
-    } else {
-        Write-Check "PASS" "bin/oiconforge-cli.exe is newer than all Rust sources"
+    if (Test-Path -LiteralPath $cliExe) {
+        if (Test-Path -LiteralPath $buildCliExe) {
+            $hBin   = (Get-FileHash -LiteralPath $cliExe -Algorithm SHA256).Hash
+            $hBuild = (Get-FileHash -LiteralPath $buildCliExe -Algorithm SHA256).Hash
+            if ($hBin -eq $hBuild) {
+                Write-Check "PASS" "bin/oiconforge-cli.exe matches src-tauri/target/release/oiconforge-cli.exe (SHA-256)"
+            } else {
+                Write-Check "FAIL" "bin/oiconforge-cli.exe differs from src-tauri/target/release/oiconforge-cli.exe -- sync bin/!"
+            }
+        }
+
+        $cliTime = (Get-Item -LiteralPath $cliExe).LastWriteTimeUtc
+        $newerCli = Get-ChildItem -LiteralPath (Join-Path $RepoRoot "src-tauri\src") -Recurse -File |
+            Where-Object { $_.LastWriteTimeUtc -gt $cliTime }
+        if ($newerCli.Count -gt 0) {
+            Write-Check "FAIL" "bin/oiconforge-cli.exe is older than $($newerCli.Count) Rust source file(s) (e.g. $($newerCli[0].Name)) -- rebuild required!"
+        } else {
+            Write-Check "PASS" "bin/oiconforge-cli.exe is newer than all Rust sources"
+        }
     }
 }
 

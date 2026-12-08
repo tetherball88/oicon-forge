@@ -4,12 +4,14 @@ on:
   push:
     tags:
       - "v*"
+      - "studio-v*"
+      - "skse-v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Version tag to test (e.g. v1.0.0)"
+        description: "Release tag to test (e.g. v1.2.0, studio-v1.1.1, skse-v1.1.1)"
         required: true
-        default: "v1.0.0"
+        default: "v1.1.0"
         type: string
       dry_run:
         description: "Dry run (skip GitHub Release and Nexus Mods upload)"
@@ -26,7 +28,13 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.changelog.outputs.tag }}
+      version_tag: ${{ steps.changelog.outputs.version_tag }}
       clean_version: ${{ steps.changelog.outputs.clean_version }}
+      release_scope: ${{ steps.changelog.outputs.release_scope }}
+      include_skse: ${{ steps.changelog.outputs.include_skse }}
+      include_studio: ${{ steps.changelog.outputs.include_studio }}
+      release_name: ${{ steps.changelog.outputs.release_name }}
+      make_latest: ${{ steps.changelog.outputs.make_latest }}
       is_prerelease: ${{ steps.changelog.outputs.is_prerelease }}
       changelog_text: ${{ steps.changelog.outputs.changelog_text }}
     steps:
@@ -44,16 +52,35 @@ jobs:
           import os, re, uuid
 
           tag = (os.environ.get("INPUT_TAG") or os.environ["GITHUB_REF_NAME"]).strip()
-          clean_version = tag[1:] if tag.startswith("v") else tag
-          low_tag = tag.lower()
-          is_prerelease = "true" if any(k in low_tag for k in ("alpha", "beta", "rc", "pre")) else "false"
 
-          section = ""
-          if os.path.exists("CHANGELOG.md"):
-              with open("CHANGELOG.md", "r", encoding="utf-8") as f:
-                  text = f.read()
-              candidates = {tag, clean_version, f"v{clean_version}"}
-              lines = text.splitlines()
+          if tag.startswith("studio-v"):
+              release_scope = "studio"
+              include_skse = "false"
+              include_studio = "true"
+              version_tag = tag[len("studio-"):]
+              clean_version = version_tag[1:]
+              release_name = f"OIconForge Studio {version_tag}"
+          elif tag.startswith("skse-v"):
+              release_scope = "skse"
+              include_skse = "true"
+              include_studio = "false"
+              version_tag = tag[len("skse-"):]
+              clean_version = version_tag[1:]
+              release_name = f"OIconForge SKSE Plugin {version_tag}"
+          else:
+              release_scope = "all"
+              include_skse = "true"
+              include_studio = "true"
+              version_tag = tag if tag.startswith("v") else f"v{tag}"
+              clean_version = tag[1:] if tag.startswith("v") else tag
+              release_name = tag
+
+          low_tag = version_tag.lower()
+          is_prerelease = "true" if any(k in low_tag for k in ("alpha", "beta", "rc", "pre")) else "false"
+          # Keep GitHub's "Latest" badge on full/SKSE stable releases, not optional Studio-only hotfixes
+          make_latest = "true" if (include_skse == "true" and is_prerelease == "false") else "false"
+
+          def extract_section(lines, candidates):
               capturing = False
               buf = []
               for line in lines:
@@ -71,7 +98,16 @@ jobs:
                   buf.pop(0)
               while buf and (not buf[-1].strip() or buf[-1].strip() == "---"):
                   buf.pop()
-              section = "\n".join(buf)
+              return "\n".join(buf)
+
+          section = ""
+          if os.path.exists("CHANGELOG.md"):
+              with open("CHANGELOG.md", "r", encoding="utf-8") as f:
+                  lines = f.read().splitlines()
+              # Prefer exact scoped tag heading (e.g. "## studio-v1.1.1"), fall back to generic version heading
+              section = extract_section(lines, {tag})
+              if not section:
+                  section = extract_section(lines, {version_tag, clean_version, f"v{clean_version}"})
 
           if not section:
               section = f"Automated release for {tag}"
@@ -99,7 +135,13 @@ jobs:
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out_f:
               out_f.write(f"tag={tag}\n")
+              out_f.write(f"version_tag={version_tag}\n")
               out_f.write(f"clean_version={clean_version}\n")
+              out_f.write(f"release_scope={release_scope}\n")
+              out_f.write(f"include_skse={include_skse}\n")
+              out_f.write(f"include_studio={include_studio}\n")
+              out_f.write(f"release_name={release_name}\n")
+              out_f.write(f"make_latest={make_latest}\n")
               out_f.write(f"is_prerelease={is_prerelease}\n")
               for key, val in [("changelog_md", section), ("changelog_text", plain_text)]:
                   delim = f"EOF_{uuid.uuid4().hex}"
@@ -108,44 +150,58 @@ jobs:
 
       - name: Create selective zips
         env:
-          TAG: ${{ steps.changelog.outputs.tag }}
+          VERSION_TAG: ${{ steps.changelog.outputs.version_tag }}
+          INCLUDE_SKSE: ${{ steps.changelog.outputs.include_skse }}
+          INCLUDE_STUDIO: ${{ steps.changelog.outputs.include_studio }}
         run: |
           set -euo pipefail
-          for req in \
-            "skse-plugin/dist/SKSE/Plugins/OIconForge.dll" \
-            "skse-plugin/dist/SKSE/Plugins/OIconForge.ini" \
-            "bin/oiconforge.exe" \
-            "bin/oiconforge-cli.exe"; do
-            if [ ! -f "$req" ]; then
-              echo "ERROR: Missing required prebuilt release file: $req" >&2
-              exit 1
-            fi
-          done
-
+          rm -rf out
           mkdir -p out
 
-          # 1. SKSE Mod ZIP (MO2 / Vortex Data/ layout)
-          (
-            cd skse-plugin/dist
-            zip -r "../../out/OIconForge_SKSE_${TAG}.zip" \
-              SKSE/Plugins/OIconForge.dll \
-              SKSE/Plugins/OIconForge.ini \
-              Interface/OStim/icons/OIconForge/ \
-              -x "Interface/OStim/icons/OIconForge/Auto/*" \
-              -x "*/.gitkeep" \
-              -x "*.pdb" \
-              -x "*.log" \
-              -x "*.tmp" \
-              -x "*.bak"
-          )
+          if [ "${INCLUDE_SKSE}" = "true" ]; then
+            for req in \
+              "skse-plugin/dist/SKSE/Plugins/OIconForge.dll" \
+              "skse-plugin/dist/SKSE/Plugins/OIconForge.ini"; do
+              if [ ! -f "$req" ]; then
+                echo "ERROR: Missing required prebuilt SKSE release file: $req" >&2
+                exit 1
+              fi
+            done
 
-          # 2. Standalone Studio & CLI ZIP
-          zip -j "out/OIconForge_Studio_${TAG}.zip" \
-            bin/oiconforge.exe \
-            bin/oiconforge-cli.exe \
-            README.md \
-            LICENSE \
-            CHANGELOG.md
+            # 1. SKSE Mod ZIP (MO2 / Vortex Data/ layout)
+            (
+              cd skse-plugin/dist
+              zip -r "../../out/OIconForge_SKSE_${VERSION_TAG}.zip" \
+                SKSE/Plugins/OIconForge.dll \
+                SKSE/Plugins/OIconForge.ini \
+                Interface/OStim/icons/OIconForge/ \
+                -x "Interface/OStim/icons/OIconForge/Auto/*" \
+                -x "*/.gitkeep" \
+                -x "*.pdb" \
+                -x "*.log" \
+                -x "*.tmp" \
+                -x "*.bak"
+            )
+          fi
+
+          if [ "${INCLUDE_STUDIO}" = "true" ]; then
+            for req in \
+              "bin/oiconforge.exe" \
+              "bin/oiconforge-cli.exe"; do
+              if [ ! -f "$req" ]; then
+                echo "ERROR: Missing required prebuilt Studio release file: $req" >&2
+                exit 1
+              fi
+            done
+
+            # 2. Standalone Studio & CLI ZIP
+            zip -j "out/OIconForge_Studio_${VERSION_TAG}.zip" \
+              bin/oiconforge.exe \
+              bin/oiconforge-cli.exe \
+              README.md \
+              LICENSE \
+              CHANGELOG.md
+          fi
 
           ls -lh out/
 
@@ -153,9 +209,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-zips
-          path: |
-            out/OIconForge_SKSE_${{ steps.changelog.outputs.tag }}.zip
-            out/OIconForge_Studio_${{ steps.changelog.outputs.tag }}.zip
+          path: out/*.zip
 
       - name: Clean up existing releases or orphan drafts for tag
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
@@ -174,7 +228,7 @@ jobs:
 
           for page in pages:
               for rel in page:
-                  if rel.get("tag_name") == tag or rel.get("name") == tag:
+                  if rel.get("tag_name") == tag:
                       rid = rel["id"]
                       print(f"Deleting existing/draft release {rid} (draft={rel.get('draft')}) for {tag}...")
                       subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/{rid}"], check=True)
@@ -185,12 +239,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.changelog.outputs.tag }}
-          name: ${{ steps.changelog.outputs.tag }}
+          name: ${{ steps.changelog.outputs.release_name }}
           prerelease: ${{ steps.changelog.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ steps.changelog.outputs.make_latest }}
           body: ${{ steps.changelog.outputs.changelog_md }}
-          files: |
-            out/OIconForge_SKSE_${{ steps.changelog.outputs.tag }}.zip
-            out/OIconForge_Studio_${{ steps.changelog.outputs.tag }}.zip
+          files: out/*.zip
 
   publish-nexus:
     name: Publish to Nexus Mods
@@ -205,39 +258,57 @@ jobs:
           path: out
 
       - name: Rename artifacts for Nexus Mods
+        env:
+          VERSION_TAG: ${{ needs.make-release.outputs.version_tag }}
+          CLEAN_VERSION: ${{ needs.make-release.outputs.clean_version }}
         run: |
-          TAG="${{ needs.make-release.outputs.tag }}"
-          CLEAN_VERSION="${{ needs.make-release.outputs.clean_version }}"
-          if [ "${TAG}" != "${CLEAN_VERSION}" ]; then
-            mv "out/OIconForge_SKSE_${TAG}.zip" "out/OIconForge_SKSE_${CLEAN_VERSION}.zip"
-            mv "out/OIconForge_Studio_${TAG}.zip" "out/OIconForge_Studio_${CLEAN_VERSION}.zip"
+          if [ "${VERSION_TAG}" != "${CLEAN_VERSION}" ]; then
+            if [ -f "out/OIconForge_SKSE_${VERSION_TAG}.zip" ]; then
+              mv "out/OIconForge_SKSE_${VERSION_TAG}.zip" "out/OIconForge_SKSE_${CLEAN_VERSION}.zip"
+            fi
+            if [ -f "out/OIconForge_Studio_${VERSION_TAG}.zip" ]; then
+              mv "out/OIconForge_Studio_${VERSION_TAG}.zip" "out/OIconForge_Studio_${CLEAN_VERSION}.zip"
+            fi
           fi
           ls -lh out/
 
       - name: Check Nexus Mods configuration
         id: nexus_gate
         env:
+          INCLUDE_SKSE: ${{ needs.make-release.outputs.include_skse }}
+          INCLUDE_STUDIO: ${{ needs.make-release.outputs.include_studio }}
           NEXUS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
           NEXUS_MOD_ID: ${{ vars.NEXUSMODS_MOD_ID || secrets.NEXUSMODS_MOD_ID }}
           NEXUS_MOD_FILE_ID: ${{ vars.NEXUSMODS_FILE_ID || secrets.NEXUSMODS_FILE_ID }}
           NEXUS_TOOL_FILE_ID: ${{ vars.NEXUSMODS_TOOL_FILE_ID || secrets.NEXUSMODS_TOOL_FILE_ID }}
         run: |
-          if [ -n "${NEXUS_API_KEY}" ] && [ -n "${NEXUS_MOD_ID}" ] && [ -n "${NEXUS_MOD_FILE_ID}" ]; then
+          if [ "${INCLUDE_SKSE}" = "true" ] && [ -n "${NEXUS_API_KEY}" ] && [ -n "${NEXUS_MOD_ID}" ] && [ -n "${NEXUS_MOD_FILE_ID}" ]; then
             echo "mod_ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "mod_ready=false" >> "$GITHUB_OUTPUT"
-            echo "Nexus Mods SKSE plugin file ID/credentials not configured; skipping SKSE mod upload."
+            if [ "${INCLUDE_SKSE}" != "true" ]; then
+              echo "Release scope excludes SKSE plugin; skipping SKSE mod upload."
+            else
+              echo "Nexus Mods SKSE plugin file ID/credentials not configured; skipping SKSE mod upload."
+            fi
           fi
-          if [ -n "${NEXUS_API_KEY}" ] && [ -n "${NEXUS_MOD_ID}" ] && [ -n "${NEXUS_TOOL_FILE_ID}" ]; then
+          if [ "${INCLUDE_STUDIO}" = "true" ] && [ -n "${NEXUS_API_KEY}" ] && [ -n "${NEXUS_MOD_ID}" ] && [ -n "${NEXUS_TOOL_FILE_ID}" ]; then
             echo "tool_ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "tool_ready=false" >> "$GITHUB_OUTPUT"
-            echo "Nexus Mods Standalone Studio file ID (NEXUSMODS_TOOL_FILE_ID) not configured; skipping Studio upload."
+            if [ "${INCLUDE_STUDIO}" != "true" ]; then
+              echo "Release scope excludes Standalone Studio; skipping Studio upload."
+            else
+              echo "Nexus Mods Standalone Studio file ID (NEXUSMODS_TOOL_FILE_ID) not configured; skipping Studio upload."
+            fi
           fi
 
       - name: Dry run (Nexus Mods)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         env:
+          RELEASE_SCOPE: ${{ needs.make-release.outputs.release_scope }}
+          INCLUDE_SKSE: ${{ needs.make-release.outputs.include_skse }}
+          INCLUDE_STUDIO: ${{ needs.make-release.outputs.include_studio }}
           DRY_MOD_FILE: out/OIconForge_SKSE_${{ needs.make-release.outputs.clean_version }}.zip
           DRY_TOOL_FILE: out/OIconForge_Studio_${{ needs.make-release.outputs.clean_version }}.zip
           DRY_VERSION: ${{ needs.make-release.outputs.clean_version }}
@@ -249,16 +320,21 @@ jobs:
           DRY_CHANGELOG: ${{ needs.make-release.outputs.changelog_text }}
         run: |
           echo "=== DRY RUN: Nexus Mods upload skipped ==="
-          ls -lh "${DRY_MOD_FILE}" "${DRY_TOOL_FILE}"
+          echo "scope: ${RELEASE_SCOPE} (skse=${INCLUDE_SKSE}, studio=${INCLUDE_STUDIO})"
           echo "version: ${DRY_VERSION}"
-          echo "mod display_name: ${DRY_MOD_NAME} (category: main)"
-          echo "mod description: ${DRY_MOD_DESC}"
-          echo "tool display_name: ${DRY_TOOL_NAME} (category: ${DRY_TOOL_CATEGORY})"
-          echo "tool description: ${DRY_TOOL_DESC}"
-          echo "--- SKSE Mod ZIP contents ---"
-          unzip -l "${DRY_MOD_FILE}" | head -n 40
-          echo "--- Standalone Studio ZIP contents ---"
-          unzip -l "${DRY_TOOL_FILE}"
+          ls -lh out/*.zip
+          if [ "${INCLUDE_SKSE}" = "true" ]; then
+            echo "mod display_name: ${DRY_MOD_NAME} (category: main, update_mod_version: true)"
+            echo "mod description: ${DRY_MOD_DESC}"
+            echo "--- SKSE Mod ZIP contents ---"
+            unzip -l "${DRY_MOD_FILE}" | head -n 40
+          fi
+          if [ "${INCLUDE_STUDIO}" = "true" ]; then
+            echo "tool display_name: ${DRY_TOOL_NAME} (category: ${DRY_TOOL_CATEGORY}, update_mod_version: false)"
+            echo "tool description: ${DRY_TOOL_DESC}"
+            echo "--- Standalone Studio ZIP contents ---"
+            unzip -l "${DRY_TOOL_FILE}"
+          fi
           echo "--- changelog ---"
           printf '%s\n' "${DRY_CHANGELOG}"
 

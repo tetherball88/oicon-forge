@@ -29,6 +29,44 @@ export interface ThemeFramePayload {
   rgba: Uint8ClampedArray;
 }
 
+/**
+ * Normalize a binary Tauri `ipc::Response` payload into a `Uint8Array` view.
+ *
+ * Over Tauri's custom IPC protocol (`http://ipc.localhost` / `ipc://localhost`),
+ * raw responses arrive zero-copy as an `ArrayBuffer`. If the webview ever falls
+ * back to `postMessage` IPC (e.g. proxy or security software blocking custom
+ * protocol requests), Tauri serializes `InvokeResponseBody::Raw(Vec<u8>)` as a
+ * JSON `number[]`. Accepting both prevents `DataView` TypeErrors while keeping
+ * the primary path zero-copy.
+ */
+function toBinaryBytes(raw: unknown, minBytes: number): Uint8Array<ArrayBuffer> {
+  let bytes: Uint8Array<ArrayBuffer>;
+  if (raw instanceof ArrayBuffer) {
+    bytes = new Uint8Array(raw);
+  } else if (ArrayBuffer.isView(raw)) {
+    if (raw.buffer instanceof ArrayBuffer) {
+      bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+    } else {
+      bytes = new Uint8Array(raw.byteLength);
+      bytes.set(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
+    }
+  } else if (Array.isArray(raw)) {
+    bytes = new Uint8Array(raw as number[]);
+  } else {
+    throw new TypeError(
+      `Expected binary IPC payload (ArrayBuffer or byte array), got ${
+        raw === null ? "null" : typeof raw
+      }`,
+    );
+  }
+  if (bytes.byteLength < minBytes) {
+    throw new RangeError(
+      `Truncated binary IPC payload: expected at least ${minBytes} bytes, got ${bytes.byteLength}`,
+    );
+  }
+  return bytes;
+}
+
 export const api = {
   getBootstrap: () => invoke<BootstrapDto>("get_bootstrap"),
 
@@ -93,7 +131,7 @@ export const api = {
     size = 340,
     lockCamera = false,
   ): Promise<RoughFramePayload> => {
-    const buf = await invoke<ArrayBuffer>("render_rough_preview", {
+    const raw = await invoke<ArrayBuffer | number[]>("render_rough_preview", {
       sceneIdx,
       timeNorm,
       camera,
@@ -105,7 +143,8 @@ export const api = {
       size,
       lockCamera,
     });
-    const view = new DataView(buf);
+    const bytes = toBinaryBytes(raw, 28);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const width = view.getUint32(0, true);
     const height = view.getUint32(4, true);
     const azimuth_deg = view.getFloat32(8, true);
@@ -113,7 +152,11 @@ export const api = {
     const zoom = view.getFloat32(16, true);
     const pan_x = view.getFloat32(20, true);
     const pan_y = view.getFloat32(24, true);
-    const rgba = new Uint8ClampedArray(buf, 28);
+    const rgba = new Uint8ClampedArray(
+      bytes.buffer,
+      bytes.byteOffset + 28,
+      bytes.byteLength - 28,
+    );
     return {
       width,
       height,
@@ -140,7 +183,7 @@ export const api = {
     secondaryActivityBadge: ActivityBadgeOverride | null,
     preferDisk: boolean,
   ): Promise<ThemeFramePayload> => {
-    const buf = await invoke<ArrayBuffer>("render_theme_preview", {
+    const raw = await invoke<ArrayBuffer | number[]>("render_theme_preview", {
       sceneIdx,
       theme,
       timeNorm,
@@ -158,11 +201,16 @@ export const api = {
       secondaryActivityBadge,
       preferDisk,
     });
-    const view = new DataView(buf);
+    const bytes = toBinaryBytes(raw, 12);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const width = view.getUint32(0, true);
     const height = view.getUint32(4, true);
     const fromDisk = view.getUint32(8, true) !== 0;
-    const rgba = new Uint8ClampedArray(buf, 12);
+    const rgba = new Uint8ClampedArray(
+      bytes.buffer,
+      bytes.byteOffset + 12,
+      bytes.byteLength - 12,
+    );
     return { width, height, fromDisk, rgba };
   },
 
@@ -170,13 +218,18 @@ export const api = {
     sceneIdx: number,
     theme: MeshTheme,
   ): Promise<ThemeFramePayload | null> => {
-    const buf = await invoke<ArrayBuffer>("read_forged_dds", { sceneIdx, theme });
-    const view = new DataView(buf);
+    const raw = await invoke<ArrayBuffer | number[]>("read_forged_dds", { sceneIdx, theme });
+    const bytes = toBinaryBytes(raw, 12);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const width = view.getUint32(0, true);
     const height = view.getUint32(4, true);
     const exists = view.getUint32(8, true) !== 0;
     if (!exists || width === 0 || height === 0) return null;
-    const rgba = new Uint8ClampedArray(buf, 12);
+    const rgba = new Uint8ClampedArray(
+      bytes.buffer,
+      bytes.byteOffset + 12,
+      bytes.byteLength - 12,
+    );
     return { width, height, fromDisk: true, rgba };
   },
 
