@@ -48,6 +48,11 @@ struct OifConfigC {
     bool include_intent_badge;
     bool include_activity_badge;
     bool include_pack_badge;
+    const char* force_gender;
+    const char* actor_genders_csv;
+    const char* male_color;
+    const char* female_color;
+    const char* actor_colors_csv;
     OifLogCallback log_cb;
 };
 

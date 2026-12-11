@@ -3,9 +3,9 @@ use crate::dds;
 use crate::furniture::{normalize_furniture_type, BsaArchive, FurnitureMeshCache};
 use crate::hkx::{load_animation_bytes, load_skeleton_bytes, AnimationClip, QsTransform, Skeleton};
 use crate::mesh_render::{
-    render_skinned_scene_with_props, resolve_pack_logo_icons, ActivityBadge, ActivityBadgeOverride,
-    CameraOverride, IntentBadge, IntentBadgeOverride, MeshTheme, PackBadgeIcon, PackLogoNavInput,
-    PackLogoSceneInput,
+    parse_hex_rgb_opt, render_skinned_scene_with_style_and_actor_colors, resolve_pack_logo_icons,
+    ActivityBadge, ActivityBadgeOverride, ActorColorOverrides, CameraOverride, IntentBadge,
+    IntentBadgeOverride, MeshTheme, PackBadgeIcon, PackLogoNavInput, PackLogoSceneInput,
 };
 use crate::nif::{
     build_character_meshes_from_bytes, compute_bind_world_poses, CharacterMeshBytes,
@@ -125,6 +125,53 @@ impl GenerationMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GenderOverride {
+    #[default]
+    Auto,
+    Female,
+    Male,
+    Swap,
+}
+
+impl GenderOverride {
+    pub fn parse_opt(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" => None,
+            "auto" | "default" | "none" => Some(Self::Auto),
+            "female" | "f" | "woman" => Some(Self::Female),
+            "male" | "m" | "man" => Some(Self::Male),
+            "swap" | "flip" | "invert" => Some(Self::Swap),
+            _ => None,
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        Self::parse_opt(s).unwrap_or(Self::Auto)
+    }
+
+    pub fn apply(self, base: Sex) -> Sex {
+        match self {
+            Self::Auto => base,
+            Self::Female => Sex::Female,
+            Self::Male => Sex::Male,
+            Self::Swap => match base {
+                Sex::Male => Sex::Female,
+                Sex::Female | Sex::Unknown => Sex::Male,
+            },
+        }
+    }
+
+    fn tag_byte(self) -> u8 {
+        match self {
+            Self::Auto => 0,
+            Self::Female => 1,
+            Self::Male => 2,
+            Self::Swap => 3,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RuntimeConfig {
     pub data_dir: PathBuf,
@@ -163,6 +210,12 @@ pub struct RuntimeConfig {
     pub include_intent_badge: bool,
     pub include_activity_badge: bool,
     pub include_pack_badge: bool,
+    /// Global rendered body gender override (`auto`, `female`, `male`, `swap`).
+    pub force_gender: GenderOverride,
+    /// Optional per-actor-index gender overrides (index 0..N; `None` inherits `force_gender`).
+    pub actor_genders: Vec<Option<GenderOverride>>,
+    /// Optional global sex-based and per-actor-index color overrides.
+    pub actor_colors: ActorColorOverrides,
 }
 
 impl Default for RuntimeConfig {
@@ -192,6 +245,9 @@ impl Default for RuntimeConfig {
             include_intent_badge: true,
             include_activity_badge: true,
             include_pack_badge: true,
+            force_gender: GenderOverride::Auto,
+            actor_genders: Vec::new(),
+            actor_colors: ActorColorOverrides::default(),
         }
     }
 }
@@ -207,6 +263,46 @@ impl RuntimeConfig {
             "shaded" => MeshTheme::Shaded,
             _ => MeshTheme::Ostim,
         }
+    }
+
+    /// Resolve the effective rendered body sex for `actor_index`, applying per-actor override first,
+    /// then global `force_gender`, then falling back to `base_sex`.
+    pub fn effective_actor_sex(&self, actor_index: usize, base_sex: Sex) -> Sex {
+        if let Some(Some(ovr)) = self.actor_genders.get(actor_index) {
+            if *ovr != GenderOverride::Auto {
+                return ovr.apply(base_sex);
+            }
+            return base_sex;
+        }
+        self.force_gender.apply(base_sex)
+    }
+
+    pub fn parse_actor_genders_csv(csv: &str) -> Vec<Option<GenderOverride>> {
+        if csv.trim().is_empty() {
+            return Vec::new();
+        }
+        let mut out: Vec<Option<GenderOverride>> = csv
+            .split([',', ';'])
+            .map(GenderOverride::parse_opt)
+            .collect();
+        while matches!(out.last(), Some(None)) {
+            out.pop();
+        }
+        out
+    }
+
+    pub fn parse_actor_colors_csv(csv: &str) -> Vec<Option<[f32; 3]>> {
+        if csv.trim().is_empty() {
+            return Vec::new();
+        }
+        let mut out: Vec<Option<[f32; 3]>> = csv
+            .split([',', ';'])
+            .map(parse_hex_rgb_opt)
+            .collect();
+        while matches!(out.last(), Some(None)) {
+            out.pop();
+        }
+        out
     }
 
     pub fn fingerprint(&self) -> u64 {
@@ -232,6 +328,33 @@ impl RuntimeConfig {
         mix(&mut h, &[self.include_intent_badge as u8]);
         mix(&mut h, &[self.include_activity_badge as u8]);
         mix(&mut h, &[self.include_pack_badge as u8]);
+        // Only mix non-default actor gender/color overrides so default INI keeps exact existing cache hashes
+        if self.force_gender != GenderOverride::Auto || !self.actor_genders.is_empty() {
+            mix(&mut h, b"AG");
+            mix(&mut h, &[self.force_gender.tag_byte()]);
+            for g in &self.actor_genders {
+                let tag = g.map(|v| v.tag_byte() + 1).unwrap_or(0);
+                mix(&mut h, &[tag]);
+            }
+        }
+        if !self.actor_colors.is_empty() {
+            mix(&mut h, b"AC");
+            let mix_opt_rgb = |h: &mut u64, c: Option<[f32; 3]>| {
+                if let Some(rgb) = c {
+                    mix(h, &[1]);
+                    for f in rgb {
+                        mix(h, &f.to_bits().to_le_bytes());
+                    }
+                } else {
+                    mix(h, &[0]);
+                }
+            };
+            mix_opt_rgb(&mut h, self.actor_colors.male);
+            mix_opt_rgb(&mut h, self.actor_colors.female);
+            for &c in &self.actor_colors.per_actor {
+                mix_opt_rgb(&mut h, c);
+            }
+        }
         h
     }
 }
@@ -3453,6 +3576,7 @@ fn forge_single_job(
 
     let mut posed = Vec::with_capacity(job.actors.len());
     for (idx, a) in job.actors.iter().enumerate() {
+        let eff_sex = cfg.effective_actor_sex(idx, a.sex);
         let mut offset = a.offset;
         offset.x += job.scene_offset[0];
         offset.y += job.scene_offset[1];
@@ -3460,7 +3584,7 @@ fn forge_single_job(
         offset.r_deg += job.scene_offset[3];
         offset.scale = a.scale;
         offset.schlong_scale = cfg.schlong_scale;
-        if a.sex == Sex::Male {
+        if eff_sex == Sex::Male {
             if let Some(&bend) = actor_bends_ov.and_then(|m| m.get(&idx)) {
                 offset.sos_bend = bend;
             } else if let Some(bend) = legacy_bend_ov {
@@ -3472,7 +3596,7 @@ fn forge_single_job(
             &clips[idx],
             time_norm,
             idx,
-            a.sex,
+            eff_sex,
             offset,
         )?);
     }
@@ -3544,7 +3668,8 @@ fn forge_single_job(
         }
     };
 
-    let (rgba, _) = render_skinned_scene_with_props(
+    let actor_colors_arg = (!cfg.actor_colors.is_empty()).then_some(&cfg.actor_colors);
+    let (rgba, _, _) = render_skinned_scene_with_style_and_actor_colors(
         &posed,
         female,
         male,
@@ -3553,7 +3678,10 @@ fn forge_single_job(
         furn_arg,
         cfg.icon_size,
         cfg.theme,
+        None,
+        actor_colors_arg,
         cam_ov,
+        None,
         false,
         show_magic,
         show_climax,
@@ -3571,6 +3699,43 @@ fn forge_single_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn actor_gender_and_color_overrides_resolve_and_affect_fingerprint() {
+        let mut cfg = RuntimeConfig::default();
+        let base_fp = cfg.fingerprint();
+
+        // Default auto preserves scene sex
+        assert_eq!(cfg.effective_actor_sex(0, Sex::Male), Sex::Male);
+        assert_eq!(cfg.effective_actor_sex(1, Sex::Female), Sex::Female);
+
+        // Global ForceGender = female turns all actors female
+        cfg.force_gender = GenderOverride::Female;
+        assert_eq!(cfg.effective_actor_sex(0, Sex::Male), Sex::Female);
+        assert_eq!(cfg.effective_actor_sex(1, Sex::Male), Sex::Female);
+        assert_ne!(cfg.fingerprint(), base_fp);
+
+        // Per-actor override takes priority over ForceGender (including explicit "auto")
+        cfg.actor_genders = RuntimeConfig::parse_actor_genders_csv("auto,male,swap");
+        assert_eq!(cfg.effective_actor_sex(0, Sex::Male), Sex::Male);
+        assert_eq!(cfg.effective_actor_sex(1, Sex::Female), Sex::Male);
+        assert_eq!(cfg.effective_actor_sex(2, Sex::Female), Sex::Male);
+        assert_eq!(cfg.effective_actor_sex(3, Sex::Male), Sex::Female); // inherits ForceGender
+
+        // Color overrides parse both #RRGGBB and RRGGBB and change fingerprint
+        let fp_before_color = cfg.fingerprint();
+        cfg.actor_colors = ActorColorOverrides {
+            male: parse_hex_rgb_opt("#3366ff"),
+            female: parse_hex_rgb_opt("ff66aa"),
+            per_actor: RuntimeConfig::parse_actor_colors_csv("#b58cff,,#00ffcc"),
+        };
+        assert!(cfg.actor_colors.male.is_some());
+        assert!(cfg.actor_colors.female.is_some());
+        assert!(cfg.actor_colors.per_actor[0].is_some());
+        assert!(cfg.actor_colors.per_actor[1].is_none());
+        assert!(cfg.actor_colors.per_actor[2].is_some());
+        assert_ne!(cfg.fingerprint(), fp_before_color);
+    }
 
     #[test]
     fn icon_classification_preserves_only_symbols_and_shipped_oiconforge() {

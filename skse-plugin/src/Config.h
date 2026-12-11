@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -32,6 +33,12 @@ struct PluginConfig {
     bool includeIntentBadge = true;
     bool includeActivityBadge = true;
     bool includePackBadge = true;
+
+    std::string forceGender = "auto";           // "auto" | "female" | "male" | "swap"
+    std::array<std::string, 6> actorGenders{};  // per-actor-index (0..5) gender overrides
+    std::string maleColor;                      // optional #RRGGBB hex
+    std::string femaleColor;                    // optional #RRGGBB hex
+    std::array<std::string, 6> actorColors{};   // per-actor-index (0..5) #RRGGBB hex overrides
 
     std::string skeletonPath;
     std::string schlongNifPath;

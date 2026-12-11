@@ -90,6 +90,7 @@ OIconForge works great out of the box with zero editing. If you want to customiz
   [/list]
 [/*]
 [*][b]Exclude Specific Packs:[/b] Add pack names to [font=Courier New]ExcludePacks =[/font] (comma-separated) if you want OIconForge to leave a particular pack completely untouched.[/*]
+[*][b]Force Actor Genders & Custom Colors:[/b] Under [font=Courier New][Actors][/font], use [font=Courier New]ForceGender[/font] or [font=Courier New]Actor0Gender[/font]–[font=Courier New]Actor5Gender[/font] ([font=Courier New]auto[/font] / [font=Courier New]female[/font] / [font=Courier New]male[/font] / [font=Courier New]swap[/font]) to override rendered body meshes globally or per actor slot, and set [font=Courier New]MaleColor[/font] / [font=Courier New]FemaleColor[/font] or [font=Courier New]Actor0Color[/font]–[font=Courier New]Actor5Color[/font] ([font=Courier New]#RRGGBB[/font] hex) to customize silhouette colors.[/*]
 [/list]
 
 [spoiler=Click to view all OIconForge.ini options]
@@ -123,6 +124,14 @@ OIconForge works great out of the box with zero editing. If you want to customiz
 [*][font=Courier New]IncludeMagicBadge / IncludeClimaxBadge / IncludeIntentBadge / IncludeActivityBadge / IncludePackBadge = true[/font] — Toggle individual corner badges on or off.[/*]
 [/list]
 
+[font=Courier New][Actors][/font]
+[list]
+[*][font=Courier New]ForceGender = auto[/font] — Global rendered body gender override ([font=Courier New]auto[/font], [font=Courier New]female[/font], [font=Courier New]male[/font], or [font=Courier New]swap[/font]).[/*]
+[*][font=Courier New]Actor0Gender[/font] .. [font=Courier New]Actor5Gender =[/font] — Per-actor-index gender override ([font=Courier New]auto[/font] / [font=Courier New]female[/font] / [font=Courier New]male[/font] / [font=Courier New]swap[/font]; blank inherits [font=Courier New]ForceGender[/font]). Example: [font=Courier New]Actor0Gender = female[/font] replaces actor 0's male body with a female body.[/*]
+[*][font=Courier New]MaleColor =[/font] / [font=Courier New]FemaleColor =[/font] — Optional [font=Courier New]#RRGGBB[/font] hex color overrides by rendered sex (leave blank to use theme defaults).[/*]
+[*][font=Courier New]Actor0Color[/font] .. [font=Courier New]Actor5Color =[/font] — Optional [font=Courier New]#RRGGBB[/font] hex color overrides per actor index (takes priority over [font=Courier New]MaleColor[/font]/[font=Courier New]FemaleColor[/font] and theme defaults).[/*]
+[/list]
+
 [font=Courier New][Assets][/font]
 [list]
 [*][font=Courier New]SkeletonPath =[/font] / [font=Courier New]SchlongNifPath =[/font] — Leave blank to auto-detect your active Skyrim/modded meshes. You can also drop custom reference [font=Courier New].nif[/font] / [font=Courier New]skeleton.hkx[/font] files into [font=Courier New]Data\SKSE\Plugins\OIconForge\meshes\[/font].[/*]
@@ -140,8 +149,8 @@ Download the optional [b]OIconForge - Standalone Studio & CLI[/b] ZIP, extract i
 [size=4][b][color=#ffd93d]Step-by-Step: Manually Adjusting a Scene's Icon[/color][/b][/size]
 
 [list=1]
-[*][b]Open Your Pack or MO2 Folder:[/b] Click the folder button in the top-left of [font=Courier New]oiconforge.exe[/font] and choose either your single animation pack folder or your entire Mod Organizer 2 [font=Courier New]mods\[/font] directory. Studio automatically detects MO2 profiles, enabled packs, and your body/skeleton meshes (and falls back cleanly to vanilla Skyrim BSAs if needed).[/*]
-[*][b]Browse & Preview Live:[/b] Click any scene in the left tree to inspect it in the interactive [b]3D Pose Viewport[/b] right beside live [b]128×128 icon previews[/b] across whichever of the 6 styles you select in the top bar. You can filter the list by [i]All Scenes[/i] vs. [i]First Only[/i], or by [i]Missing[/i] / [i]Forged[/i] / [i]★ Custom[/i].[/*]
+[*][b]Open Your Pack or MO2 Folder:[/b] Click the folder button in the top-left of [font=Courier New]oiconforge.exe[/font] and choose either your single animation pack folder or your entire Mod Organizer 2 [font=Courier New]mods\[/font] directory. Studio automatically detects MO2 profiles, enabled packs, and your body/skeleton meshes (and lets you switch between installed [b]3BA / CBBE / BHUNP[/b] and [b]HIMBO / SOS[/b] body presets or custom [font=Courier New].nif[/font] files in Settings).[/*]
+[*][b]Browse, Preview Live & Create Custom Styles:[/b] Click any scene in the left tree to inspect it in the interactive [b]3D Pose Viewport[/b] right beside live [b]128×128 icon previews[/b] across whichever of the 6 built-in styles — or your own [b]Custom Drawing Styles[/b] (custom colors, outline width, 3D shading, glow, and JSON import/export) — you select in the top bar. You can filter the list by [i]All Scenes[/i] vs. [i]First Only[/i], or by [i]Missing[/i] / [i]Forged[/i] / [i]★ Custom[/i].[/*]
 [*][b]Frame the Camera Exactly How You Want:[/b]
   [list]
   [*][b]Left-drag[/b] in the 3D viewport to orbit around the actors[/*]

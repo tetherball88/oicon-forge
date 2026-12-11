@@ -44,6 +44,17 @@ bool EngineManager::Start(const PluginConfig& cfg, const LoadedAssets& assets) {
 
     const std::string dataDirUtf8 = ResourceLoader::GetSkyrimDataDir().string();
 
+    auto joinCsv = [](const auto& arr) {
+        std::string out;
+        for (std::size_t i = 0; i < arr.size(); ++i) {
+            if (i > 0) out.push_back(',');
+            out += arr[i];
+        }
+        return out;
+    };
+    const std::string actorGendersCsv = joinCsv(cfg.actorGenders);
+    const std::string actorColorsCsv = joinCsv(cfg.actorColors);
+
     OifConfigC cCfg{};
     cCfg.data_dir = dataDirUtf8.c_str();
     cCfg.theme = cfg.theme.c_str();
@@ -69,6 +80,11 @@ bool EngineManager::Start(const PluginConfig& cfg, const LoadedAssets& assets) {
     cCfg.include_intent_badge = cfg.includeIntentBadge;
     cCfg.include_activity_badge = cfg.includeActivityBadge;
     cCfg.include_pack_badge = cfg.includePackBadge;
+    cCfg.force_gender = cfg.forceGender.c_str();
+    cCfg.actor_genders_csv = actorGendersCsv.c_str();
+    cCfg.male_color = cfg.maleColor.c_str();
+    cCfg.female_color = cfg.femaleColor.c_str();
+    cCfg.actor_colors_csv = actorColorsCsv.c_str();
     cCfg.log_cb = &RustLogBridge;
 
     OifAssetsC cAssets{};

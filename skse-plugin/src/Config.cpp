@@ -120,6 +120,26 @@ void WriteDefaultIni(const std::filesystem::path& path) {
            "IncludeIntentBadge = true\n"
            "IncludeActivityBadge = true\n"
            "IncludePackBadge = true\n\n"
+           "[Actors]\n"
+           "; Global rendered body gender override: auto | female | male | swap\n"
+           "ForceGender = auto\n"
+           "; Per-actor-index gender overrides (0..5): auto | female | male | swap (blank = inherit ForceGender)\n"
+           "Actor0Gender =\n"
+           "Actor1Gender =\n"
+           "Actor2Gender =\n"
+           "Actor3Gender =\n"
+           "Actor4Gender =\n"
+           "Actor5Gender =\n"
+           "; Optional sex-based color overrides (#RRGGBB hex, blank = theme default)\n"
+           "MaleColor =\n"
+           "FemaleColor =\n"
+           "; Optional per-actor-index color overrides (#RRGGBB hex, takes priority over MaleColor/FemaleColor and theme)\n"
+           "Actor0Color =\n"
+           "Actor1Color =\n"
+           "Actor2Color =\n"
+           "Actor3Color =\n"
+           "Actor4Color =\n"
+           "Actor5Color =\n\n"
            "[Assets]\n"
            "SkeletonPath =\n"
            "SchlongNifPath =\n";
@@ -153,12 +173,12 @@ PluginConfig PluginConfig::LoadOrCreateDefault() {
             line.erase(0, 3);
         }
 
-        auto commentPos = line.find_first_of(";#");
-        if (commentPos != std::string::npos) {
-            line.erase(commentPos);
+        auto semiPos = line.find(';');
+        if (semiPos != std::string::npos) {
+            line.erase(semiPos);
         }
         auto trimmed = Trim(line);
-        if (trimmed.empty() || trimmed.front() == '[') {
+        if (trimmed.empty() || trimmed.front() == '[' || trimmed.front() == '#') {
             continue;
         }
         auto eq = trimmed.find('=');
@@ -193,6 +213,21 @@ PluginConfig PluginConfig::LoadOrCreateDefault() {
         else if (key == "includeintentbadge") cfg.includeIntentBadge = ParseBool(val, cfg.includeIntentBadge);
         else if (key == "includeactivitybadge") cfg.includeActivityBadge = ParseBool(val, cfg.includeActivityBadge);
         else if (key == "includepackbadge") cfg.includePackBadge = ParseBool(val, cfg.includePackBadge);
+        else if (key == "forcegender") { if (!val.empty()) cfg.forceGender = val; }
+        else if (key == "actor0gender") cfg.actorGenders[0] = val;
+        else if (key == "actor1gender") cfg.actorGenders[1] = val;
+        else if (key == "actor2gender") cfg.actorGenders[2] = val;
+        else if (key == "actor3gender") cfg.actorGenders[3] = val;
+        else if (key == "actor4gender") cfg.actorGenders[4] = val;
+        else if (key == "actor5gender") cfg.actorGenders[5] = val;
+        else if (key == "malecolor") cfg.maleColor = val;
+        else if (key == "femalecolor") cfg.femaleColor = val;
+        else if (key == "actor0color") cfg.actorColors[0] = val;
+        else if (key == "actor1color") cfg.actorColors[1] = val;
+        else if (key == "actor2color") cfg.actorColors[2] = val;
+        else if (key == "actor3color") cfg.actorColors[3] = val;
+        else if (key == "actor4color") cfg.actorColors[4] = val;
+        else if (key == "actor5color") cfg.actorColors[5] = val;
         else if (key == "skeletonpath") cfg.skeletonPath = val;
         else if (key == "schlongnifpath") cfg.schlongNifPath = val;
     }

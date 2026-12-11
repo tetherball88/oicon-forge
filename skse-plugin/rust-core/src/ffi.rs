@@ -1,6 +1,7 @@
+use crate::mesh_render::{parse_hex_rgb_opt, ActorColorOverrides};
 use crate::runtime::{
-    GenerationMode, LogFn, OwnedAssetBundle, RuntimeConfig, RuntimeEngine, RuntimeStatsSnapshot,
-    LOG_ERROR,
+    GenderOverride, GenerationMode, LogFn, OwnedAssetBundle, RuntimeConfig, RuntimeEngine,
+    RuntimeStatsSnapshot, LOG_ERROR,
 };
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
@@ -57,6 +58,11 @@ pub struct OifConfigC {
     pub include_intent_badge: bool,
     pub include_activity_badge: bool,
     pub include_pack_badge: bool,
+    pub force_gender: *const c_char,
+    pub actor_genders_csv: *const c_char,
+    pub male_color: *const c_char,
+    pub female_color: *const c_char,
+    pub actor_colors_csv: *const c_char,
     pub log_cb: OifLogCallback,
 }
 
@@ -165,6 +171,16 @@ pub unsafe extern "C" fn oif_engine_start(
         } else {
             1.3
         };
+        let force_gender_str = cstr_to_string(c.force_gender);
+        let actor_genders_str = cstr_to_string(c.actor_genders_csv);
+        let male_color_str = cstr_to_string(c.male_color);
+        let female_color_str = cstr_to_string(c.female_color);
+        let actor_colors_str = cstr_to_string(c.actor_colors_csv);
+        let actor_colors = ActorColorOverrides {
+            male: parse_hex_rgb_opt(&male_color_str),
+            female: parse_hex_rgb_opt(&female_color_str),
+            per_actor: RuntimeConfig::parse_actor_colors_csv(&actor_colors_str),
+        };
         let cfg = RuntimeConfig {
             data_dir: if data_dir_str.is_empty() {
                 PathBuf::from("Data")
@@ -194,6 +210,9 @@ pub unsafe extern "C" fn oif_engine_start(
             include_intent_badge: c.include_intent_badge,
             include_activity_badge: c.include_activity_badge,
             include_pack_badge: c.include_pack_badge,
+            force_gender: GenderOverride::parse(&force_gender_str),
+            actor_genders: RuntimeConfig::parse_actor_genders_csv(&actor_genders_str),
+            actor_colors,
         };
 
         let mut game_anios = Vec::new();

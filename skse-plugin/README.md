@@ -57,6 +57,9 @@ To make changing `Theme = ...` in `OIconForge.ini` restyle the entire UI automat
 - **`ForgeAllScenes = true`** *(default)* & **`ReplaceStageSymbolsWithPoses = true`** *(default)*: Forges every non-hub pose scene and shows target-stage pose icons on Next/Back/Climax stage transitions (while keeping Return/hub buttons as symbols).
 - **`SchlongOnlyOnInteraction = true`** *(default)* & **`SchlongScale = 1.3`** *(default)*: Renders auto-detected TNG/SOS male anatomy at `1.3×` scale only on scenes whose OStim actions involve penile interaction.
 - **`IncludeIntentBadge` / `IncludePackBadge` / `IncludeClimaxBadge` / `IncludeMagicBadge` / `IncludeActivityBadge = true`** *(default)*: Independently toggle each corner indicator — including the auto-detected top-right **Animation Pack Logo** badge and bottom-left stacked **Climax + Magic** badges. See [../docs/INDICATORS_GUIDE.md](../docs/INDICATORS_GUIDE.md) for the full visual guide.
+- **`[Actors]` Gender & Color Overrides**:
+  - `ForceGender = auto | female | male | swap` (global override) and `Actor0Gender`..`Actor5Gender` (per-actor-index override, e.g. `Actor0Gender = female` to render actor 0 with a female body mesh).
+  - `MaleColor` / `FemaleColor` (global `#RRGGBB` hex by rendered sex) and `Actor0Color`..`Actor5Color` (exact `#RRGGBB` hex per actor index, overriding theme defaults across all 6 themes). Changing any `[Actors]` setting automatically invalidates stale cached icons.
 
 ## Output & Caching
 

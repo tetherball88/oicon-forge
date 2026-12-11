@@ -168,22 +168,37 @@ pub fn sanitize_custom_style_id(raw: &str) -> String {
     out
 }
 
-/// Parse `#RRGGBB` (or `RRGGBB`) into linear-ish `[0.0..1.0; 3]` RGB.
-pub fn parse_hex_rgb(hex: &str, fallback: [f32; 3]) -> [f32; 3] {
+/// Parse `#RRGGBB` (or `RRGGBB`) into `[0.0..1.0; 3]` RGB, returning `None` if empty or invalid.
+pub fn parse_hex_rgb_opt(hex: &str) -> Option<[f32; 3]> {
     let s = hex.trim().trim_start_matches('#');
     if s.len() != 6 {
-        return fallback;
+        return None;
     }
-    let Ok(r) = u8::from_str_radix(&s[0..2], 16) else {
-        return fallback;
-    };
-    let Ok(g) = u8::from_str_radix(&s[2..4], 16) else {
-        return fallback;
-    };
-    let Ok(b) = u8::from_str_radix(&s[4..6], 16) else {
-        return fallback;
-    };
-    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
+    let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+    Some([r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0])
+}
+
+/// Parse `#RRGGBB` (or `RRGGBB`) into linear-ish `[0.0..1.0; 3]` RGB.
+pub fn parse_hex_rgb(hex: &str, fallback: [f32; 3]) -> [f32; 3] {
+    parse_hex_rgb_opt(hex).unwrap_or(fallback)
+}
+
+/// Optional global sex-based and per-actor-index color overrides (e.g. from `OIconForge.ini [Actors]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ActorColorOverrides {
+    pub male: Option<[f32; 3]>,
+    pub female: Option<[f32; 3]>,
+    pub per_actor: Vec<Option<[f32; 3]>>,
+}
+
+impl ActorColorOverrides {
+    pub fn is_empty(&self) -> bool {
+        self.male.is_none()
+            && self.female.is_none()
+            && self.per_actor.iter().all(|c| c.is_none())
+    }
 }
 
 /// Gently rotate hue/brightness for 2nd/3rd/4th same-sex actors in multi-actor scenes so they remain distinct.
@@ -2934,6 +2949,56 @@ pub fn render_skinned_scene_with_style(
     auto_body_focus: bool,
     show_schlong: bool,
 ) -> (Vec<u8>, CameraOverride, Option<WorldCamera>) {
+    render_skinned_scene_with_style_and_actor_colors(
+        actors,
+        female_meshes,
+        male_meshes,
+        bind_world,
+        extra_props,
+        furniture,
+        size,
+        theme,
+        custom_style,
+        None,
+        camera_override,
+        fixed_world_camera,
+        fast_preview,
+        show_magic_badge,
+        show_climax_badge,
+        intent_badge,
+        activity_badge,
+        secondary_activity_badge,
+        pack_badge,
+        auto_body_focus,
+        show_schlong,
+    )
+}
+
+/// Render a posed scene with optional `CustomStyleSpec` and optional per-sex / per-actor color overrides.
+#[allow(clippy::too_many_arguments)]
+pub fn render_skinned_scene_with_style_and_actor_colors(
+    actors: &[PosedActor],
+    female_meshes: &CharacterMeshSet,
+    male_meshes: &CharacterMeshSet,
+    bind_world: &HashMap<String, QsTransform>,
+    extra_props: &[(&AnimObjectMesh, usize)],
+    furniture: Option<(&FurnitureMesh, [f32; 4])>,
+    size: usize,
+    theme: MeshTheme,
+    custom_style: Option<&CustomStyleSpec>,
+    actor_colors: Option<&ActorColorOverrides>,
+    camera_override: Option<CameraOverride>,
+    fixed_world_camera: Option<(WorldCamera, CameraOverride)>,
+    fast_preview: bool,
+    show_magic_badge: bool,
+    show_climax_badge: bool,
+    intent_badge: Option<IntentBadge>,
+    activity_badge: Option<ActivityBadge>,
+    secondary_activity_badge: Option<ActivityBadge>,
+    pack_badge: Option<&PackBadgeIcon>,
+    auto_body_focus: bool,
+    show_schlong: bool,
+) -> (Vec<u8>, CameraOverride, Option<WorldCamera>) {
     let needs_normals = theme.needs_normals();
     let mut posed_meshes: Vec<PosedMesh> =
         Vec::with_capacity(actors.len() * 6 + extra_props.len() * 2 + 2);
@@ -3229,8 +3294,31 @@ pub fn render_skinned_scene_with_style(
                     r
                 }
             };
-            palettes.push(theme_tube_palette(theme, a.sex, rank));
-            fill_palettes.push(theme_fill_palette(theme, a.sex, rank));
+            let override_rgb = actor_colors.and_then(|ov| {
+                if let Some(exact) = ov.per_actor.get(a.actor_index).copied().flatten() {
+                    Some(exact)
+                } else {
+                    let sex_col = match a.sex {
+                        Sex::Male => ov.male,
+                        Sex::Female | Sex::Unknown => ov.female,
+                    };
+                    sex_col.map(|c| shift_rgb_for_rank(c, rank))
+                }
+            });
+            if let Some(c) = override_rgb {
+                let core = [
+                    c[0] + (1.0 - c[0]) * 0.65,
+                    c[1] + (1.0 - c[1]) * 0.65,
+                    c[2] + (1.0 - c[2]) * 0.65,
+                ];
+                let bloom = [c[0] * 0.75, c[1] * 0.75, c[2] * 0.75];
+                let bot = [c[0] * 0.72, c[1] * 0.72, c[2] * 0.72];
+                palettes.push((core, c, bloom));
+                fill_palettes.push((c, bot));
+            } else {
+                palettes.push(theme_tube_palette(theme, a.sex, rank));
+                fill_palettes.push(theme_fill_palette(theme, a.sex, rank));
+            }
         }
         for _ in 0..prop_count {
             palettes.push(prop_tube_palette(theme));
