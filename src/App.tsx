@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { ContactSheet } from "./components/ContactSheet";
+import { CustomStyleModal } from "./components/CustomStyleModal";
 import {
   OverridesExportModal,
   SettingsModal,
@@ -29,6 +30,7 @@ import {
   type BatchProgressDto,
   type CameraOverride,
   type CenterViewMode,
+  type CustomStyleSpec,
   type FolderNodeDto,
   type IntentBadge,
   type IntentBadgeOverride,
@@ -146,7 +148,7 @@ export function App() {
   const [selectedFolder, setSelectedFolder] =
     useState<SelectedFolderScope | null>(null);
   const [sceneInfo, setSceneInfo] = useState<SelectedSceneInfoDto | null>(null);
-  const [gridTheme, setGridTheme] = useState<MeshTheme>("Ostim");
+  const [gridTheme, setGridTheme] = useState<string>("Ostim");
 
   // Studio editor controls
   const [timeNorm, setTimeNorm] = useState(0.25);
@@ -190,8 +192,11 @@ export function App() {
   const batchPollInFlightRef = useRef(false);
   const [statusMsg, setStatusMsg] = useState("Ready.");
   const [modal, setModal] = useState<
-    "settings" | "overrides" | null
+    "settings" | "overrides" | "customStyles" | null
   >(null);
+  const [editingCustomStyleId, setEditingCustomStyleId] = useState<string | null>(
+    null,
+  );
 
   // Synchronously select a scene and restore all saved overrides in one React render batch
   // so neither the 3D viewport nor the icon preview ever flashes a default/stale camera or badges.
@@ -440,22 +445,81 @@ export function App() {
     const nextThemes = exists
       ? config.selected_themes.filter((t) => t !== theme)
       : [...config.selected_themes, theme];
-    if (nextThemes.length === 0) return; // Always keep at least 1 style active
+    const selCustom = config.selected_custom_styles ?? [];
+    if (nextThemes.length === 0 && selCustom.length === 0) return; // Always keep at least 1 style active
     const ordered = ALL_THEMES.map((t) => t.id).filter((id) =>
       nextThemes.includes(id),
     );
     updateConfig({ ...config, selected_themes: ordered }, false);
-    if (!ordered.includes(gridTheme)) {
+    if (!gridTheme.startsWith("custom:") && ordered.length > 0 && !ordered.includes(gridTheme as MeshTheme)) {
       setGridTheme(ordered[0]);
     }
   };
 
+  const handleToggleCustomStyle = (styleId: string) => {
+    if (!config) return;
+    const cur = config.selected_custom_styles ?? [];
+    const exists = cur.includes(styleId);
+    const nextCustom = exists
+      ? cur.filter((id) => id !== styleId)
+      : [...cur, styleId];
+    if (config.selected_themes.length === 0 && nextCustom.length === 0) return;
+    updateConfig({ ...config, selected_custom_styles: nextCustom }, false);
+  };
+
   const handleToggleAllThemes = () => {
     if (!config) return;
-    const all = ALL_THEMES.map((t) => t.id);
-    const nextThemes =
-      config.selected_themes.length === all.length ? (["Ostim"] as MeshTheme[]) : all;
-    updateConfig({ ...config, selected_themes: nextThemes }, false);
+    const allBuiltIn = ALL_THEMES.map((t) => t.id);
+    const allCustomIds = (config.custom_styles ?? []).map((s) => s.id);
+    const allCurrentlySelected =
+      config.selected_themes.length === allBuiltIn.length &&
+      (config.selected_custom_styles ?? []).length === allCustomIds.length;
+    if (allCurrentlySelected) {
+      updateConfig(
+        {
+          ...config,
+          selected_themes: ["Ostim"],
+          selected_custom_styles: [],
+        },
+        false,
+      );
+    } else {
+      updateConfig(
+        {
+          ...config,
+          selected_themes: allBuiltIn,
+          selected_custom_styles: allCustomIds,
+        },
+        false,
+      );
+    }
+  };
+
+  const handleSaveCustomStyles = async (
+    nextStyles: CustomStyleSpec[],
+    nextSelectedIds: string[],
+  ) => {
+    if (!config) return;
+    const ensureAtLeastOne =
+      config.selected_themes.length === 0 && nextSelectedIds.length === 0
+        ? (["Ostim"] as MeshTheme[])
+        : config.selected_themes;
+    await updateConfig(
+      {
+        ...config,
+        selected_themes: ensureAtLeastOne,
+        custom_styles: nextStyles,
+        selected_custom_styles: nextSelectedIds,
+      },
+      false,
+    );
+    // Refresh active scene metadata so icon_refs & dds_paths include any newly created custom styles
+    if (selectedSceneIdx !== null) {
+      api
+        .selectScene(selectedSceneIdx)
+        .then((info) => setSceneInfo(info))
+        .catch(() => {});
+    }
   };
 
   const handleFirstScenesOnlyChange = useCallback(
@@ -933,16 +997,31 @@ export function App() {
         ...prev,
         scenes: prev.scenes.map((s) =>
           s.index === activeScene.index
-            ? { ...s, forged_themes: res.forged_themes }
+            ? {
+                ...s,
+                forged_themes: res.forged_themes,
+                forged_custom_styles:
+                  res.forged_custom_styles ?? s.forged_custom_styles,
+              }
             : s,
         ),
       }));
       setSceneInfo((prev) =>
-        prev ? { ...prev, forged_themes: res.forged_themes } : prev,
+        prev
+          ? {
+              ...prev,
+              forged_themes: res.forged_themes,
+              forged_custom_styles:
+                res.forged_custom_styles ?? prev.forged_custom_styles,
+            }
+          : prev,
       );
       setForgedRevision((r) => r + 1);
+      const totalStyleCount =
+        config.selected_themes.length +
+        (config.selected_custom_styles ?? []).length;
       setStatusMsg(
-        `Forged '${activeScene.stem}' × ${config.selected_themes.length} theme(s) in ${res.elapsed_ms}ms.`,
+        `Forged '${activeScene.stem}' × ${totalStyleCount} style(s) in ${res.elapsed_ms}ms.`,
       );
     } catch (e) {
       setStatusMsg(`Forge error: ${e}`);
@@ -1145,7 +1224,9 @@ export function App() {
   ]);
 
   const handleExportContactSheet = async () => {
-    const slug = THEME_BY_ID[gridTheme].slug;
+    const slug = gridTheme.startsWith("custom:")
+      ? gridTheme.slice("custom:".length)
+      : (THEME_BY_ID[gridTheme as MeshTheme]?.slug ?? gridTheme);
     const dest = await api.saveFileDialog(
       `contact_sheet_${slug}.png`,
       "png",
@@ -1215,7 +1296,12 @@ export function App() {
         onScanFolder={handleScanFolder}
         onRescan={handleRescan}
         onToggleTheme={handleToggleTheme}
+        onToggleCustomStyle={handleToggleCustomStyle}
         onToggleAllThemes={handleToggleAllThemes}
+        onOpenCustomStyles={(editId) => {
+          setEditingCustomStyleId(editId ?? null);
+          setModal("customStyles");
+        }}
         onOpenOverridesModal={() => setModal("overrides")}
         onOpenSettings={() => setModal("settings")}
       />
@@ -1423,6 +1509,8 @@ export function App() {
               scene={activeScene}
               sceneInfo={sceneInfo}
               selectedThemes={config.selected_themes}
+              customStyles={config.custom_styles ?? []}
+              selectedCustomStyles={config.selected_custom_styles ?? []}
               timeNorm={timeNorm}
               camera={camera}
               actorSosBends={actorSosBends}
@@ -1461,6 +1549,8 @@ export function App() {
             overrides={overrides}
             theme={gridTheme}
             selectedThemes={config.selected_themes}
+            customStyles={config.custom_styles ?? []}
+            selectedCustomStyles={config.selected_custom_styles ?? []}
             forgedRevision={forgedRevision}
             engineOk={engineOk}
             onThemeChange={setGridTheme}
@@ -1554,6 +1644,30 @@ export function App() {
           engineOk={engineOk}
           onClose={() => setModal(null)}
           onSave={updateConfig}
+        />
+      )}
+      {modal === "customStyles" && (
+        <CustomStyleModal
+          customStyles={config.custom_styles ?? []}
+          selectedCustomStyles={config.selected_custom_styles ?? []}
+          initialEditId={editingCustomStyleId}
+          previewScene={activeScene}
+          timeNorm={timeNorm}
+          camera={camera}
+          actorSosBends={actorSosBends}
+          showSchlong={showSchlong}
+          showAnimObjects={showAnimObjects}
+          hiddenAnimObjects={hiddenAnimObjects}
+          showFurniture={showFurniture}
+          showMagicBadge={showMagicBadge}
+          showClimaxBadge={showClimaxBadge}
+          showPackBadge={showPackBadge}
+          intentBadge={intentBadge}
+          activityBadge={activityBadge}
+          secondaryActivityBadge={secondaryActivityBadge}
+          engineOk={engineOk}
+          onClose={() => setModal(null)}
+          onSaveStyles={handleSaveCustomStyles}
         />
       )}
       {modal === "overrides" && (

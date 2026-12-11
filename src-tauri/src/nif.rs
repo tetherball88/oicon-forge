@@ -49,6 +49,24 @@ impl MatTransform {
         }
     }
 
+    /// Compute the bone's bind-pose origin in character space from its inverse-bind transform.
+    /// Since `v_local = R * (scale * v) + trans`, `v_local = 0 => v = -(R^T * trans) / scale`.
+    #[inline]
+    pub fn inverse_translation(&self) -> Vec3 {
+        let inv_sc = if self.scale.abs() > 1e-6 {
+            1.0 / self.scale
+        } else {
+            1.0
+        };
+        let r = &self.rot;
+        let t = self.trans;
+        Vec3::new(
+            -(r[0] * t.x + r[3] * t.y + r[6] * t.z) * inv_sc,
+            -(r[1] * t.x + r[4] * t.y + r[7] * t.z) * inv_sc,
+            -(r[2] * t.x + r[5] * t.y + r[8] * t.z) * inv_sc,
+        )
+    }
+
     /// Compose `self * child` (parent transform applied after child transform).
     #[inline]
     pub fn mul(&self, child: &MatTransform) -> Self {
@@ -335,12 +353,25 @@ pub fn load_nif_shapes_bytes(
         }
 
         let n_extra = r_u32(&d, &mut p)? as usize;
-        p += n_extra * 4 + 80; // extra refs + transform/bound header
+        p += n_extra * 4;
+        let _ctrl_ref = r_i32(&d, &mut p)?;
+        let av_flags = r_u32(&d, &mut p)?;
+        // Skip NiAVObject Hidden shapes (bit 0)
+        if (av_flags & 1) != 0 {
+            continue;
+        }
+        p += 72; // transform(52) + collision_ref(4) + bounding_sphere(16)
         let skin_ref = r_i32(&d, &mut p)?;
-        p += 18; // shader_ref(4) + alpha_ref(4) + vdesc(8) + ntris(2)
+        let shader_ref = r_i32(&d, &mut p)?;
+        p += 14; // alpha_ref(4) + vdesc(8) + ntris(2)
         let nverts_shape = r_u16(&d, &mut p)? as usize;
 
-        if skin_ref < 0 || (skin_ref as usize) >= nblk {
+        // Skip unskinned shapes and shaderless HDT-SMP collision/physics proxy meshes (invisible in Skyrim)
+        if skin_ref < 0
+            || (skin_ref as usize) >= nblk
+            || shader_ref < 0
+            || (shader_ref as usize) >= nblk
+        {
             continue;
         }
 
@@ -526,19 +557,21 @@ pub fn load_nif_shapes_bytes(
     Ok(out_shapes)
 }
 
-/// Map XPMSSE/3BA secondary bones (e.g. `L Breast01`, `NPC L Butt`, twist bones) to their skeleton parent.
-fn fallback_parent_bone(name: &str) -> &'static str {
+/// Map XPMSSE/3BA/Softbody secondary bones (e.g. `L Breast01`, `Soft_L401`, `MouthL`, `NPC L Butt`)
+/// to their skeleton parent by name when recognizable, returning `None` for arbitrary custom bones.
+fn fallback_parent_bone_by_name(name: &str) -> Option<&'static str> {
     let l = name.to_ascii_lowercase();
-    if l.contains("breast") || l.contains("chest") || l.contains("rib") {
-        return "NPC Spine2 [Spn2]";
+    if l.contains("breast") || l.contains("chest") || l.contains("rib") || l.starts_with("soft_") {
+        return Some("NPC Spine2 [Spn2]");
     }
     if l.contains("belly") || l.contains("stomach") {
-        return "NPC Spine1 [Spn1]";
+        return Some("NPC Spine1 [Spn1]");
     }
     if l.contains("butt")
         || l.contains("pelv")
         || l.contains("pussy")
         || l.contains("anus")
+        || l.contains("rectum")
         || l.contains("vagina")
         || l.contains("clit")
         || l.contains("genital")
@@ -546,36 +579,151 @@ fn fallback_parent_bone(name: &str) -> &'static str {
         || l.contains("scrotum")
         || l.contains("sos")
     {
-        return "NPC Pelvis [Pelv]";
+        return Some("NPC Pelvis [Pelv]");
     }
     let is_l = l.contains(" l ") || l.starts_with("l ") || l.contains("_l_") || l.contains("[l");
     let is_r = l.contains(" r ") || l.starts_with("r ") || l.contains("_r_") || l.contains("[r");
     if l.contains("upperarm") || l.contains("bicep") || l.contains("shoulder") {
-        return if is_l { "NPC L UpperArm [LUar]" } else if is_r { "NPC R UpperArm [RUar]" } else { "NPC Spine2 [Spn2]" };
+        return Some(if is_l {
+            "NPC L UpperArm [LUar]"
+        } else if is_r {
+            "NPC R UpperArm [RUar]"
+        } else {
+            "NPC Spine2 [Spn2]"
+        });
     }
     if l.contains("forearm") || l.contains("wrist") {
-        return if is_l { "NPC L Forearm [LLar]" } else if is_r { "NPC R Forearm [RLar]" } else { "NPC Spine2 [Spn2]" };
+        return Some(if is_l {
+            "NPC L Forearm [LLar]"
+        } else if is_r {
+            "NPC R Forearm [RLar]"
+        } else {
+            "NPC Spine2 [Spn2]"
+        });
     }
     if l.contains("hand") || l.contains("finger") || l.contains("thumb") {
-        return if is_l { "NPC L Hand [LHnd]" } else if is_r { "NPC R Hand [RHnd]" } else { "NPC Spine2 [Spn2]" };
+        return Some(if is_l {
+            "NPC L Hand [LHnd]"
+        } else if is_r {
+            "NPC R Hand [RHnd]"
+        } else {
+            "NPC Spine2 [Spn2]"
+        });
     }
     if l.contains("clavicle") || l.contains("pauldron") {
-        return if is_l { "NPC L Clavicle [LClv]" } else if is_r { "NPC R Clavicle [RClv]" } else { "NPC Spine2 [Spn2]" };
+        return Some(if is_l {
+            "NPC L Clavicle [LClv]"
+        } else if is_r {
+            "NPC R Clavicle [RClv]"
+        } else {
+            "NPC Spine2 [Spn2]"
+        });
     }
     if l.contains("thigh") {
-        return if is_l { "NPC L Thigh [LThg]" } else if is_r { "NPC R Thigh [RThg]" } else { "NPC Pelvis [Pelv]" };
+        return Some(if is_l {
+            "NPC L Thigh [LThg]"
+        } else if is_r {
+            "NPC R Thigh [RThg]"
+        } else {
+            "NPC Pelvis [Pelv]"
+        });
     }
     if l.contains("calf") || l.contains("knee") {
-        return if is_l { "NPC L Calf [LClf]" } else if is_r { "NPC R Calf [RClf]" } else { "NPC Pelvis [Pelv]" };
+        return Some(if is_l {
+            "NPC L Calf [LClf]"
+        } else if is_r {
+            "NPC R Calf [RClf]"
+        } else {
+            "NPC Pelvis [Pelv]"
+        });
     }
     if l.contains("foot") || l.contains("toe") || l.contains("ankle") {
-        return if is_l { "NPC L Foot [Lft ]" } else if is_r { "NPC R Foot [Rft ]" } else { "NPC Pelvis [Pelv]" };
+        return Some(if is_l {
+            "NPC L Foot [Lft ]"
+        } else if is_r {
+            "NPC R Foot [Rft ]"
+        } else {
+            "NPC Pelvis [Pelv]"
+        });
     }
-    if l.contains("head") || l.contains("hair") {
-        return "NPC Head [Head]";
+    if l.contains("head")
+        || l.contains("hair")
+        || l.contains("mouth")
+        || l.contains("cheek")
+        || l.contains("lip")
+        || l.contains("jaw")
+        || l.contains("tongue")
+        || l.contains("face")
+        || l.contains("nose")
+        || l.contains("eye")
+        || l.contains("brow")
+        || l.contains("chin")
+        || l.contains("ear")
+    {
+        return Some("NPC Head [Head]");
     }
     if l.contains("neck") {
-        return "NPC Neck [Neck]";
+        return Some("NPC Neck [Neck]");
+    }
+    None
+}
+
+const CORE_FALLBACK_BONES: &[&str] = &[
+    "NPC Pelvis [Pelv]",
+    "NPC Spine [Spn0]",
+    "NPC Spine1 [Spn1]",
+    "NPC Spine2 [Spn2]",
+    "NPC Neck [Neck]",
+    "NPC Head [Head]",
+    "NPC L UpperArm [LUar]",
+    "NPC R UpperArm [RUar]",
+    "NPC L Forearm [LLar]",
+    "NPC R Forearm [RLar]",
+    "NPC L Hand [LHnd]",
+    "NPC R Hand [RHnd]",
+    "NPC L Thigh [LThg]",
+    "NPC R Thigh [RThg]",
+    "NPC L Calf [LClf]",
+    "NPC R Calf [RClf]",
+    "NPC L Foot [Lft ]",
+    "NPC R Foot [Rft ]",
+];
+
+/// Resolve a custom/virtual physics bone (not present in `skeleton.hkx`) to its anatomical parent:
+/// 1. Head meshes attach unrecognized face/mouth/cheek physics bones directly to `NPC Head [Head]`.
+/// 2. Recognized bone naming conventions (3BA, BHUNP, XPMSSE, Softbody `Soft_*`, facial bones).
+/// 3. Nearest canonical skeleton bone in 3D bind-pose space using `NiSkinData`'s inverse-bind transform.
+fn resolve_fallback_parent_bone(
+    name: &str,
+    is_head: bool,
+    inv_bind: &MatTransform,
+    bind_world: &HashMap<String, QsTransform>,
+) -> &'static str {
+    if is_head {
+        let l = name.to_ascii_lowercase();
+        if l.contains("neck") {
+            return "NPC Neck [Neck]";
+        }
+        return "NPC Head [Head]";
+    }
+    if let Some(parent) = fallback_parent_bone_by_name(name) {
+        return parent;
+    }
+    let b_pos = inv_bind.inverse_translation();
+    if b_pos.x.is_finite() && b_pos.y.is_finite() && b_pos.z.is_finite() {
+        let mut best: Option<(&'static str, f32)> = None;
+        for &cand in CORE_FALLBACK_BONES {
+            if let Some(qs) = bind_world.get(cand) {
+                let d = b_pos.sub(qs.translation);
+                let dist2 = d.x * d.x + d.y * d.y + d.z * d.z;
+                if best.map(|(_, bd)| dist2 < bd).unwrap_or(true) {
+                    best = Some((cand, dist2));
+                }
+            }
+        }
+        if let Some((cand, _)) = best {
+            return cand;
+        }
     }
     "NPC Pelvis [Pelv]"
 }
@@ -628,10 +776,12 @@ pub fn skin_shape(
     let mut anim_world: Vec<QsTransform> = Vec::with_capacity(nb);
     let mut inv_binds: Vec<MatTransform> = Vec::with_capacity(nb);
 
+    let actor_scale = if actor.scale > 0.01 { actor.scale } else { 1.0 };
+
     for bi in 0..nb {
         let bname = &shape.bone_names[bi];
         if let (Some(&pos), Some(&rot)) = (actor.bones.get(bname), actor.bone_rots.get(bname)) {
-            let bsc = actor.bone_scales.get(bname).copied().unwrap_or(1.0);
+            let bsc = actor.bone_scales.get(bname).copied().unwrap_or(1.0) * actor_scale;
             anim_world.push(QsTransform {
                 translation: pos,
                 rotation: rot,
@@ -639,14 +789,20 @@ pub fn skin_shape(
             });
             inv_binds.push(shape.bone_inv_binds[bi]);
         } else {
-            let parent = fallback_parent_bone(bname);
+            let parent = resolve_fallback_parent_bone(
+                bname,
+                shape.is_head,
+                &shape.bone_inv_binds[bi],
+                bind_world,
+            );
             let a_pos = actor.bones.get(parent).copied().unwrap_or(Vec3::ZERO);
             let a_rot = actor.bone_rots.get(parent).copied().unwrap_or(Quat::IDENTITY);
+            let bsc = actor.bone_scales.get(parent).copied().unwrap_or(1.0) * actor_scale;
             let b_qs = bind_world.get(parent).copied().unwrap_or(QsTransform::IDENTITY);
             anim_world.push(QsTransform {
                 translation: a_pos,
                 rotation: a_rot,
-                scale: Vec3::ONE,
+                scale: Vec3::new(bsc, bsc, bsc),
             });
             inv_binds.push(MatTransform::from_inv_qs(b_qs));
         }
@@ -1521,6 +1677,69 @@ pub fn load_default_character_meshes_with_context(
     schlong_nif: Option<&Path>,
     include_schlong: bool,
 ) -> Result<(CharacterMeshSet, CharacterMeshSet)> {
+    load_default_character_meshes_with_body_overrides(
+        mods_root,
+        skyrim_data_dir,
+        priority_mod_dirs,
+        extra_override_dir,
+        None,
+        None,
+        schlong_nif,
+        include_schlong,
+    )
+}
+
+/// Resolve an optional explicit body NIF override (either a `.nif` file or a mod/preset directory),
+/// returning `(body_bytes, sibling_assets_dir)` when found.
+fn resolve_explicit_body_override(
+    override_path: Option<&Path>,
+    rel_candidates: &[&str],
+) -> Option<(Vec<u8>, Option<PathBuf>)> {
+    let p = override_path.filter(|p| !p.as_os_str().is_empty())?;
+    if p.is_file() {
+        let bytes = fs::read(p).ok().filter(|b| !b.is_empty())?;
+        return Some((bytes, p.parent().map(|d| d.to_path_buf())));
+    }
+    if p.is_dir() {
+        for rel in rel_candidates {
+            let full = p.join(rel);
+            if full.is_file() {
+                if let Ok(bytes) = fs::read(&full) {
+                    if !bytes.is_empty() {
+                        return Some((bytes, full.parent().map(|d| d.to_path_buf())));
+                    }
+                }
+            }
+            if let Some(fname) = Path::new(rel).file_name() {
+                let direct = p.join(fname);
+                if direct.is_file() {
+                    if let Ok(bytes) = fs::read(&direct) {
+                        if !bytes.is_empty() {
+                            return Some((bytes, Some(p.to_path_buf())));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Load Skyrim SE female & male character meshes with optional explicit female/male body preset
+/// NIF overrides (e.g. a specific 3BA/BHUNP or HIMBO BodySlide output `.nif` or mod folder).
+/// When an explicit body preset is selected, matching sibling hands/feet in the same folder are
+/// automatically preferred so wrist/ankle seams match seamlessly.
+#[allow(clippy::too_many_arguments)]
+pub fn load_default_character_meshes_with_body_overrides(
+    mods_root: &Path,
+    skyrim_data_dir: Option<&Path>,
+    priority_mod_dirs: &[PathBuf],
+    extra_override_dir: Option<&Path>,
+    female_body_nif: Option<&Path>,
+    male_body_nif: Option<&Path>,
+    schlong_nif: Option<&Path>,
+    include_schlong: bool,
+) -> Result<(CharacterMeshSet, CharacterMeshSet)> {
     let owned_fallback;
     let mod_dirs: &[PathBuf] = if !priority_mod_dirs.is_empty() {
         priority_mod_dirs
@@ -1546,7 +1765,12 @@ pub fn load_default_character_meshes_with_context(
         }
     }
 
-    let need = |label: &str, cands: &[&str]| -> Result<Vec<u8>> {
+    let need_with_ovr = |label: &str, cands: &[&str], preferred_dir: Option<&Path>| -> Result<Vec<u8>> {
+        if let Some(pref) = preferred_dir {
+            if let Some(bytes) = resolve_character_nif_bytes(cands, Path::new(""), &[], Some(pref), None, &[]) {
+                return Ok(bytes);
+            }
+        }
         resolve_character_nif_bytes(
             cands,
             mods_root,
@@ -1565,54 +1789,66 @@ pub fn load_default_character_meshes_with_context(
         })
     };
 
-    let female_body = need(
-        "femalebody NIF",
-        &[
-            r"meshes\actors\character\character assets\femalebody_1.nif",
-            r"meshes\actors\character\character assets\femalebody_0.nif",
-        ],
-    )?;
-    let female_hands = need(
+    const F_BODY_CANDS: &[&str] = &[
+        r"meshes\actors\character\character assets\femalebody_1.nif",
+        r"meshes\actors\character\character assets\femalebody_0.nif",
+    ];
+    let (female_body, f_sibling_dir) =
+        if let Some((bytes, sib)) = resolve_explicit_body_override(female_body_nif, F_BODY_CANDS) {
+            (bytes, sib)
+        } else {
+            (need_with_ovr("femalebody NIF", F_BODY_CANDS, None)?, None)
+        };
+    let female_hands = need_with_ovr(
         "femalehands NIF",
         &[
             r"meshes\actors\character\character assets\femalehands_1.nif",
             r"meshes\actors\character\character assets\femalehands_0.nif",
         ],
+        f_sibling_dir.as_deref(),
     )?;
-    let female_feet = need(
+    let female_feet = need_with_ovr(
         "femalefeet NIF",
         &[
             r"meshes\actors\character\character assets\femalefeet_1.nif",
             r"meshes\actors\character\character assets\femalefeet_0.nif",
         ],
+        f_sibling_dir.as_deref(),
     )?;
-    let female_head = need(
+    let female_head = need_with_ovr(
         "femalehead NIF",
         &[
             r"meshes\actors\character\character assets\femalehead.nif",
             r"meshes\KL\High Poly Head\femalehead.nif",
         ],
+        None,
     )?;
-    let male_body = need(
-        "malebody NIF",
-        &[
-            r"meshes\actors\character\character assets\malebody_1.nif",
-            r"meshes\actors\character\character assets\malebody_0.nif",
-        ],
-    )?;
-    let male_hands = need(
+
+    const M_BODY_CANDS: &[&str] = &[
+        r"meshes\actors\character\character assets\malebody_1.nif",
+        r"meshes\actors\character\character assets\malebody_0.nif",
+    ];
+    let (male_body, m_sibling_dir) =
+        if let Some((bytes, sib)) = resolve_explicit_body_override(male_body_nif, M_BODY_CANDS) {
+            (bytes, sib)
+        } else {
+            (need_with_ovr("malebody NIF", M_BODY_CANDS, None)?, None)
+        };
+    let male_hands = need_with_ovr(
         "malehands NIF",
         &[
             r"meshes\actors\character\character assets\malehands_1.nif",
             r"meshes\actors\character\character assets\malehands_0.nif",
         ],
+        m_sibling_dir.as_deref(),
     )?;
-    let male_feet = need(
+    let male_feet = need_with_ovr(
         "malefeet NIF",
         &[
             r"meshes\actors\character\character assets\malefeet_1.nif",
             r"meshes\actors\character\character assets\malefeet_0.nif",
         ],
+        m_sibling_dir.as_deref(),
     )?;
     let male_head = resolve_character_nif_bytes(
         &[
@@ -1686,7 +1922,7 @@ pub struct CharacterMeshBytes<'a> {
 pub fn build_character_meshes_from_bytes(
     meshes: &CharacterMeshBytes<'_>,
 ) -> Result<(CharacterMeshSet, CharacterMeshSet)> {
-    let skip = ["vagina", "anus", "clit"];
+    let skip = ["vagina", "anus", "clit", "rectum", "fakeoverlay"];
 
     let mut f_shapes = Vec::new();
     for (bytes, label, is_head, kind) in [
@@ -1799,6 +2035,165 @@ mod tests {
     use super::*;
 
     #[test]
+    fn skin_shape_scales_uniformly_with_actor_scale() {
+        use crate::pose::Sex;
+
+        // Two-bone chain (Pelvis -> Thigh) + one unknown custom fallback bone (Soft_L401)
+        let mut bind_world = HashMap::new();
+        bind_world.insert(
+            "NPC Pelvis [Pelv]".to_string(),
+            QsTransform {
+                translation: Vec3::new(0.0, 0.0, 68.0),
+                rotation: Quat::IDENTITY,
+                scale: Vec3::ONE,
+            },
+        );
+        bind_world.insert(
+            "NPC Spine2 [Spn2]".to_string(),
+            QsTransform {
+                translation: Vec3::new(0.0, -5.0, 91.0),
+                rotation: Quat::IDENTITY,
+                scale: Vec3::ONE,
+            },
+        );
+        bind_world.insert(
+            "NPC L Thigh [LThg]".to_string(),
+            QsTransform {
+                translation: Vec3::new(-8.0, 0.0, 64.0),
+                rotation: Quat::IDENTITY,
+                scale: Vec3::ONE,
+            },
+        );
+
+        let shape = SkinnedShape {
+            vertices: vec![
+                Vec3::new(-8.0, 0.0, 44.0),  // knee vertex on L Thigh (20 units below hip)
+                Vec3::new(-8.0, 6.0, 95.0),  // breast vertex on Soft_L401
+            ],
+            triangles: Arc::from([[0, 1, 0]]),
+            bone_names: vec![
+                "NPC L Thigh [LThg]".to_string(),
+                "Soft_L401".to_string(),
+            ],
+            bone_inv_binds: vec![
+                MatTransform::from_inv_qs(bind_world["NPC L Thigh [LThg]"]),
+                MatTransform::from_inv_qs(QsTransform {
+                    translation: Vec3::new(-8.0, 6.0, 95.0),
+                    rotation: Quat::IDENTITY,
+                    scale: Vec3::ONE,
+                }),
+            ],
+            weights: vec![
+                [(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)],
+                [(1, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)],
+            ],
+            is_head: false,
+            is_schlong: false,
+            groin_variant: GroinVariant::Always,
+            tri_zones: Arc::from([]),
+            default_zone: BodyZone::Torso,
+        };
+
+        let make_actor = |sc: f32| {
+            let mut bones = HashMap::new();
+            let mut bone_rots = HashMap::new();
+            for (k, qs) in &bind_world {
+                bones.insert(k.clone(), qs.translation.scale(sc));
+                bone_rots.insert(k.clone(), qs.rotation);
+            }
+            PosedActor {
+                actor_index: 0,
+                sex: Sex::Female,
+                scale: sc,
+                origin_pos: Vec3::ZERO,
+                origin_rot: Quat::IDENTITY,
+                bones,
+                bone_rots,
+                bone_scales: HashMap::new(),
+            }
+        };
+
+        let m1 = skin_shape(&shape, &make_actor(1.0), &bind_world, Vec3::ONE, false);
+        for sc in [0.65f32, 1.35f32] {
+            let ms = skin_shape(&shape, &make_actor(sc), &bind_world, Vec3::ONE, false);
+            for (p1, ps) in m1.positions.iter().zip(ms.positions.iter()) {
+                let expected = p1.scale(sc);
+                let err = ps.sub(expected).len();
+                assert!(
+                    err < 1e-3,
+                    "expected uniform scale {} ({:?}), got {:?} (err={})",
+                    sc,
+                    expected,
+                    ps,
+                    err
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn softbody_and_unknown_bones_resolve_to_proper_parents() {
+        let mut bind_world = HashMap::new();
+        bind_world.insert(
+            "NPC Pelvis [Pelv]".to_string(),
+            QsTransform {
+                translation: Vec3::new(0.0, 0.0, 68.9),
+                rotation: Quat::IDENTITY,
+                scale: Vec3::ONE,
+            },
+        );
+        bind_world.insert(
+            "NPC Spine2 [Spn2]".to_string(),
+            QsTransform {
+                translation: Vec3::new(0.0, -5.9, 91.2),
+                rotation: Quat::IDENTITY,
+                scale: Vec3::ONE,
+            },
+        );
+        bind_world.insert(
+            "NPC Head [Head]".to_string(),
+            QsTransform {
+                translation: Vec3::new(0.0, -1.5, 120.3),
+                rotation: Quat::IDENTITY,
+                scale: Vec3::ONE,
+            },
+        );
+        bind_world.insert(
+            "NPC L Calf [LClf]".to_string(),
+            QsTransform {
+                translation: Vec3::new(-9.0, -1.0, 32.0),
+                rotation: Quat::IDENTITY,
+                scale: Vec3::ONE,
+            },
+        );
+
+        let inv_dummy = MatTransform::default();
+        assert_eq!(
+            resolve_fallback_parent_bone("Soft_L401", false, &inv_dummy, &bind_world),
+            "NPC Spine2 [Spn2]"
+        );
+        assert_eq!(
+            resolve_fallback_parent_bone("MouthL", true, &inv_dummy, &bind_world),
+            "NPC Head [Head]"
+        );
+        assert_eq!(
+            resolve_fallback_parent_bone("ArbitraryFacePhys01", true, &inv_dummy, &bind_world),
+            "NPC Head [Head]"
+        );
+
+        // Arbitrary unknown bone near Left Calf resolves geometrically to NPC L Calf [LClf]
+        let inv_near_calf = MatTransform::from_inv_qs(QsTransform {
+            translation: Vec3::new(-10.0, 2.0, 31.0),
+            rotation: Quat::IDENTITY,
+            scale: Vec3::ONE,
+        });
+        assert_eq!(
+            resolve_fallback_parent_bone("PhysProxy_99", false, &inv_near_calf, &bind_world),
+            "NPC L Calf [LClf]"
+        );
+    }
+
+    #[test]
     fn malformed_nif_bytes_return_err_without_panicking() {
         assert!(load_nif_shapes_bytes(b"", "empty", &[], false).is_err());
         assert!(load_nif_shapes_bytes(
@@ -1808,6 +2203,30 @@ mod tests {
             false
         )
         .is_err());
+    }
+
+    #[test]
+    #[ignore = "requires local GT - Softbody v2.50 NIF assets"]
+    fn softbody_real_nifs_skip_proxies_and_skin_cleanly() {
+        let base = Path::new(
+            r"E:\Skyrim\mods\MO2 Development\mods\GT - Softbody v2.50\meshes\actors\character\character assets",
+        );
+        let body_path = base.join("femalebody_1.nif");
+        let head_path = base.join("femalehead.nif");
+        if !body_path.is_file() || !head_path.is_file() {
+            return;
+        }
+        let skip = ["vagina", "anus", "clit", "rectum", "fakeoverlay"];
+        let body_shapes = load_nif_shapes(&body_path, &skip, false).expect("load Softbody body");
+        // Expect only the 2 visible body shapes (Softbody + Softbody_Forearm), skipping FakeOverlay, 2Vagina, Rectum, and all 5 shaderless SMP colliders
+        assert_eq!(
+            body_shapes.len(),
+            2,
+            "expected 2 visible Softbody body shapes, got {}",
+            body_shapes.len()
+        );
+        let head_shapes = load_nif_shapes(&head_path, &skip, true).expect("load Softbody head");
+        assert_eq!(head_shapes.len(), 1);
     }
 
     #[test]

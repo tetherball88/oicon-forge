@@ -6,6 +6,171 @@ export type MeshTheme =
   | "Parchment"
   | "Clay";
 
+export type CustomStyleMode = "SolidOutlined" | "LuminousTubes" | "VectorInk";
+
+export interface CustomStyleSpec {
+  id: string;
+  name: string;
+  mode: CustomStyleMode;
+  bg_top: string;
+  bg_bottom: string;
+  border_color: string | null;
+  male_primary: string;
+  male_secondary: string;
+  female_primary: string;
+  female_secondary: string;
+  prop_color: string;
+  furniture_color: string;
+  outline_color: string;
+  outline_width: number;
+  outline_strength: number;
+  shading_strength: number;
+  glow_strength: number;
+  light_bg: boolean;
+}
+
+export function sanitizeStyleSlug(raw: string): string {
+  const slug = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const reserved = new Set([
+    "ostim",
+    "neon",
+    "skyrim-gold",
+    "minimal-white",
+    "parchment",
+    "clay",
+    "shaded",
+  ]);
+  if (!slug) return "custom-style";
+  return reserved.has(slug) ? `${slug}-custom` : slug;
+}
+
+export const CUSTOM_STYLE_TEMPLATES: Record<string, Omit<CustomStyleSpec, "id" | "name">> = {
+  "OStim Classic": {
+    mode: "SolidOutlined",
+    bg_top: "#2a2b32",
+    bg_bottom: "#0d0d11",
+    border_color: "#090a0c",
+    male_primary: "#68a8ff",
+    male_secondary: "#386fd9",
+    female_primary: "#e85ac4",
+    female_secondary: "#ad2e8e",
+    prop_color: "#ebc76b",
+    furniture_color: "#857a70",
+    outline_color: "#090a0d",
+    outline_width: 1.0,
+    outline_strength: 0.96,
+    shading_strength: 0.28,
+    glow_strength: 1.0,
+    light_bg: false,
+  },
+  "Neon Cyber": {
+    mode: "LuminousTubes",
+    bg_top: "#14151a",
+    bg_bottom: "#0c0d12",
+    border_color: null,
+    male_primary: "#2df5e6",
+    male_secondary: "#0099ff",
+    female_primary: "#ff4d82",
+    female_secondary: "#d91670",
+    prop_color: "#ffd966",
+    furniture_color: "#8a94a6",
+    outline_color: "#090a0d",
+    outline_width: 1.0,
+    outline_strength: 1.0,
+    shading_strength: 0.45,
+    glow_strength: 1.05,
+    light_bg: false,
+  },
+  "Skyrim Gold": {
+    mode: "LuminousTubes",
+    bg_top: "#121317",
+    bg_bottom: "#0a0b0e",
+    border_color: "#2b2418",
+    male_primary: "#b8c9dc",
+    male_secondary: "#6e86a3",
+    female_primary: "#ebc059",
+    female_secondary: "#b87f24",
+    prop_color: "#f2c97d",
+    furniture_color: "#8f8575",
+    outline_color: "#090a0d",
+    outline_width: 0.95,
+    outline_strength: 0.95,
+    shading_strength: 0.45,
+    glow_strength: 0.65,
+    light_bg: false,
+  },
+  "Minimal Ink": {
+    mode: "VectorInk",
+    bg_top: "#15161a",
+    bg_bottom: "#111216",
+    border_color: null,
+    male_primary: "#94a6be",
+    male_secondary: "#6c7f99",
+    female_primary: "#f2f4f8",
+    female_secondary: "#c8ced9",
+    prop_color: "#c7c2b3",
+    furniture_color: "#7a828f",
+    outline_color: "#090a0d",
+    outline_width: 1.0,
+    outline_strength: 0.95,
+    shading_strength: 0.0,
+    glow_strength: 0.0,
+    light_bg: false,
+  },
+  "Aged Parchment": {
+    mode: "VectorInk",
+    bg_top: "#e2d4b0",
+    bg_bottom: "#ccb98e",
+    border_color: "#6b543a",
+    male_primary: "#2c221b",
+    male_secondary: "#4a382c",
+    female_primary: "#8f2a38",
+    female_secondary: "#661b26",
+    prop_color: "#574529",
+    furniture_color: "#705e45",
+    outline_color: "#2c221b",
+    outline_width: 1.0,
+    outline_strength: 0.95,
+    shading_strength: 0.0,
+    glow_strength: 0.0,
+    light_bg: true,
+  },
+  "Studio Clay": {
+    mode: "SolidOutlined",
+    bg_top: "#15161b",
+    bg_bottom: "#15161b",
+    border_color: null,
+    male_primary: "#6e98b8",
+    male_secondary: "#4d7494",
+    female_primary: "#c87a8c",
+    female_secondary: "#9e5668",
+    prop_color: "#c7ad85",
+    furniture_color: "#7a7570",
+    outline_color: "#090a0d",
+    outline_width: 0.68,
+    outline_strength: 0.72,
+    shading_strength: 0.95,
+    glow_strength: 0.0,
+    light_bg: false,
+  },
+};
+
+export interface BodyPresetDto {
+  mod_name: string;
+  nif_path: string;
+  enabled: boolean;
+  is_mo2_winner: boolean;
+  tags: string[];
+}
+
+export interface BodyPresetsDto {
+  female: BodyPresetDto[];
+  male: BodyPresetDto[];
+}
+
 export type Mo2ModFilter = "enabled_only" | "all" | "disabled_only";
 
 export interface Mo2LibraryInfo {
@@ -248,6 +413,8 @@ export interface AppConfig {
   mods_root: string;
   skyrim_data_dir: string | null;
   skeleton_path: string;
+  female_body_nif: string | null;
+  male_body_nif: string | null;
   schlong_nif: string | null;
   include_schlong: boolean;
   schlong_only_on_interaction: boolean;
@@ -267,6 +434,8 @@ export interface AppConfig {
   write_into_pack_dir: boolean;
   save_overrides_per_pack: boolean;
   selected_themes: MeshTheme[];
+  custom_styles: CustomStyleSpec[];
+  selected_custom_styles: string[];
   icon_size: number;
   default_time: number;
   export_png: boolean;
@@ -307,6 +476,7 @@ export interface SceneDto {
   has_all_hkx: boolean;
   current_json_icon: string | null;
   forged_themes: MeshTheme[];
+  forged_custom_styles?: string[];
   anim_object_names: string[];
   furniture: string | null;
   has_magic_tag: boolean;
@@ -358,6 +528,7 @@ export interface SelectedSceneInfoDto {
   duration: number;
   clip_error: string | null;
   forged_themes: MeshTheme[];
+  forged_custom_styles?: string[];
   icon_refs: Record<string, string>;
   dds_paths: Record<string, string>;
 }

@@ -5,9 +5,9 @@ use crate::furniture::{
 };
 use crate::hkx::{hkx_has_ostim_climax, load_animation, AnimationClip, QsTransform, Skeleton};
 use crate::mesh_render::{
-    render_skinned_scene_with_props, resolve_pack_logo_icons, ActivityBadge, ActivityBadgeOverride,
-    CameraOverride, IntentBadge, IntentBadgeOverride, MeshTheme, PackBadgeIcon, PackLogoNavInput,
-    PackLogoSceneInput,
+    render_skinned_scene_with_props, render_skinned_scene_with_style, resolve_pack_logo_icons,
+    ActivityBadge, ActivityBadgeOverride, CameraOverride, CustomStyleSpec, IntentBadge,
+    IntentBadgeOverride, MeshTheme, PackBadgeIcon, PackLogoNavInput, PackLogoSceneInput,
 };
 use crate::mo2::{detect_mo2_for_mods_dir, Mo2LibraryInfo, Mo2ModFilter};
 use crate::nif::CharacterMeshSet;
@@ -90,6 +90,10 @@ pub struct AppConfig {
     #[serde(default)]
     pub skyrim_data_dir: Option<PathBuf>,
     pub skeleton_path: PathBuf,
+    #[serde(default)]
+    pub female_body_nif: Option<PathBuf>,
+    #[serde(default)]
+    pub male_body_nif: Option<PathBuf>,
     pub schlong_nif: Option<PathBuf>,
     pub include_schlong: bool,
     /// When true (default), only render male schlong on scenes whose OStim actions involve
@@ -131,6 +135,10 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub save_overrides_per_pack: bool,
     pub selected_themes: Vec<MeshTheme>,
+    #[serde(default)]
+    pub custom_styles: Vec<CustomStyleSpec>,
+    #[serde(default)]
+    pub selected_custom_styles: Vec<String>,
     pub icon_size: usize,
     pub default_time: f32,
     pub export_png: bool,
@@ -170,6 +178,8 @@ impl Default for AppConfig {
             mods_root: default_mods,
             skyrim_data_dir,
             skeleton_path: default_skel,
+            female_body_nif: None,
+            male_body_nif: None,
             schlong_nif: None,
             include_schlong: true,
             schlong_only_on_interaction: true,
@@ -189,6 +199,8 @@ impl Default for AppConfig {
             write_into_pack_dir: false,
             save_overrides_per_pack: true,
             selected_themes: vec![MeshTheme::Ostim, MeshTheme::Neon],
+            custom_styles: Vec::new(),
+            selected_custom_styles: Vec::new(),
             icon_size: 128,
             default_time: 0.25,
             export_png: false,
@@ -2031,29 +2043,32 @@ fn parse_scene_record(
     })
 }
 
-/// Compute the OStim icon reference path (relative to `Interface/OStim/icons/`, no extension).
-pub fn compute_icon_ref(scene: &SceneRecord, theme: MeshTheme) -> String {
+/// Compute the OStim icon reference path (relative to `Interface/OStim/icons/`, no extension)
+/// for any style slug (built-in theme slug or custom style ID).
+pub fn compute_icon_ref_for_slug(scene: &SceneRecord, style_slug: &str) -> String {
     if scene.rel_dir.is_empty() {
-        format!("OIconForge/{}/{}/{}", theme.slug(), scene.pack_name, scene.stem)
+        format!("OIconForge/{}/{}/{}", style_slug, scene.pack_name, scene.stem)
     } else {
         format!(
             "OIconForge/{}/{}/{}/{}",
-            theme.slug(),
-            scene.pack_name,
-            scene.rel_dir,
-            scene.stem
+            style_slug, scene.pack_name, scene.rel_dir, scene.stem
         )
     }
 }
 
-/// Compute the target `.dds` file path on disk for a scene and theme under `cfg`.
-pub fn compute_dds_path(
+/// Compute the OStim icon reference path (relative to `Interface/OStim/icons/`, no extension).
+pub fn compute_icon_ref(scene: &SceneRecord, theme: MeshTheme) -> String {
+    compute_icon_ref_for_slug(scene, theme.slug())
+}
+
+/// Compute the target `.dds` file path on disk for a scene and style slug under `cfg`.
+pub fn compute_dds_path_for_slug(
     scene: &SceneRecord,
     pack_root: &Path,
-    theme: MeshTheme,
+    style_slug: &str,
     cfg: &AppConfig,
 ) -> PathBuf {
-    let icon_rel = compute_icon_ref(scene, theme);
+    let icon_rel = compute_icon_ref_for_slug(scene, style_slug);
     let root = if cfg.write_into_pack_dir {
         pack_root.to_path_buf()
     } else {
@@ -2066,6 +2081,16 @@ pub fn compute_dds_path(
         }
     }
     append_dds_ext(base)
+}
+
+/// Compute the target `.dds` file path on disk for a scene and theme under `cfg`.
+pub fn compute_dds_path(
+    scene: &SceneRecord,
+    pack_root: &Path,
+    theme: MeshTheme,
+    cfg: &AppConfig,
+) -> PathBuf {
+    compute_dds_path_for_slug(scene, pack_root, theme.slug(), cfg)
 }
 
 /// Load all actor HKX clips for a single scene (cached in GUI for 60 FPS scrubbing & orbiting).
@@ -2287,6 +2312,191 @@ pub fn forge_scene_for_themes(
         written.push((theme, dds_path));
     }
     Ok(written)
+}
+
+/// Render and write `.dds` (and optional `.png`) icons for one scene across both built-in `themes`
+/// and user-defined `custom_styles`, posing the animation clips once for all styles.
+#[allow(clippy::too_many_arguments)]
+pub fn forge_scene_for_styles(
+    skel: &Skeleton,
+    female: &CharacterMeshSet,
+    male: &CharacterMeshSet,
+    bind_world: &HashMap<String, QsTransform>,
+    prop_cache: &AnimObjMeshCache,
+    furn_cache: &FurnitureMeshCache,
+    scene: &SceneRecord,
+    pack_root: &Path,
+    themes: &[MeshTheme],
+    custom_styles: &[CustomStyleSpec],
+    cfg: &AppConfig,
+    ov: Option<&SceneOverride>,
+) -> Result<(Vec<(MeshTheme, PathBuf)>, Vec<(String, PathBuf)>)> {
+    if custom_styles.is_empty() {
+        let written = forge_scene_for_themes(
+            skel,
+            female,
+            male,
+            bind_world,
+            prop_cache,
+            furn_cache,
+            scene,
+            pack_root,
+            themes,
+            cfg,
+            ov,
+        )?;
+        return Ok((written, Vec::new()));
+    }
+
+    let clips = load_scene_clips(scene)?;
+    let time_norm = ov.and_then(|o| o.time).unwrap_or(cfg.default_time);
+    let cam_ov = ov.and_then(|o| o.camera);
+    let bend_ov = ov.and_then(|o| o.sos_bend);
+    let actor_bends_ov = ov.map(|o| &o.actor_sos_bends);
+    let has_bend_ov = bend_ov.is_some()
+        || actor_bends_ov.map(|m| !m.is_empty()).unwrap_or(false);
+    let show_schlong =
+        effective_show_schlong(cfg, scene, ov.and_then(|o| o.show_schlong), has_bend_ov);
+    let show_props = ov
+        .and_then(|o| o.show_anim_objects)
+        .unwrap_or(cfg.include_anim_objects);
+    let show_furn = ov
+        .and_then(|o| o.show_furniture)
+        .unwrap_or(cfg.include_furniture);
+    let show_magic = ov
+        .and_then(|o| o.show_magic_badge)
+        .unwrap_or(cfg.include_magic_badge && scene.has_magic_tag);
+    let clips_have_climax =
+        scene.has_climax_annotation || clips.iter().any(|c| c.has_ostim_climax());
+    let show_climax = ov
+        .and_then(|o| o.show_climax_badge)
+        .unwrap_or(cfg.include_climax_badge && clips_have_climax);
+    let intent_badge = match ov.and_then(|o| o.intent_badge) {
+        Some(ov_i) => ov_i.into_badge(),
+        None => {
+            if cfg.include_intent_badge {
+                scene.detected_intent
+            } else {
+                None
+            }
+        }
+    };
+    let activity_badge = match ov.and_then(|o| o.activity_badge) {
+        Some(ov_a) => ov_a.into_badge(),
+        None => {
+            if cfg.include_activity_badge {
+                scene.detected_activity
+            } else {
+                None
+            }
+        }
+    };
+    let secondary_activity_badge = match ov.and_then(|o| o.secondary_activity_badge) {
+        Some(ov_a) => ov_a.into_badge(),
+        None => {
+            if cfg.include_activity_badge {
+                scene.detected_secondary_activity
+            } else {
+                None
+            }
+        }
+    };
+    let posed = pose_scene_from_clips(
+        skel,
+        scene,
+        &clips,
+        time_norm,
+        cfg.schlong_scale,
+        bend_ov,
+        actor_bends_ov,
+    )?;
+    let hidden_props: &[String] = ov
+        .map(|o| o.hidden_anim_objects.as_slice())
+        .unwrap_or(&[]);
+    let loaded_props = resolve_scene_prop_meshes(scene, prop_cache, show_props, hidden_props);
+    let prop_refs: Vec<(&AnimObjectMesh, usize)> = loaded_props
+        .iter()
+        .map(|(m, aid)| (m.as_ref(), *aid))
+        .collect();
+    let loaded_furn = resolve_scene_furniture_mesh(scene, furn_cache, show_furn);
+    let furn_arg = loaded_furn.as_deref().map(|f| (f, [0.0f32; 4]));
+
+    let show_pack = ov
+        .and_then(|o| o.show_pack_badge)
+        .unwrap_or(cfg.include_pack_badge);
+    let pack_badge_arg = if show_pack {
+        scene.pack_badge.as_deref()
+    } else {
+        None
+    };
+
+    let mut written_themes = Vec::with_capacity(themes.len());
+    for &theme in themes {
+        let (rgba, _) = render_skinned_scene_with_props(
+            &posed,
+            female,
+            male,
+            bind_world,
+            &prop_refs,
+            furn_arg,
+            cfg.icon_size,
+            theme,
+            cam_ov,
+            false,
+            show_magic,
+            show_climax,
+            intent_badge,
+            activity_badge,
+            secondary_activity_badge,
+            pack_badge_arg,
+            cfg.auto_body_focus,
+            show_schlong,
+        );
+        let dds_path = compute_dds_path(scene, pack_root, theme, cfg);
+        dds::write_dds_dxt5(&dds_path, cfg.icon_size as u32, cfg.icon_size as u32, &rgba)?;
+        if cfg.export_png {
+            let mut png_path = dds_path.clone();
+            png_path.set_extension("png");
+            dds::write_png(&png_path, cfg.icon_size as u32, cfg.icon_size as u32, &rgba)?;
+        }
+        written_themes.push((theme, dds_path));
+    }
+
+    let mut written_custom = Vec::with_capacity(custom_styles.len());
+    for spec in custom_styles {
+        let (rgba, _, _) = render_skinned_scene_with_style(
+            &posed,
+            female,
+            male,
+            bind_world,
+            &prop_refs,
+            furn_arg,
+            cfg.icon_size,
+            MeshTheme::Ostim,
+            Some(spec),
+            cam_ov,
+            None,
+            false,
+            show_magic,
+            show_climax,
+            intent_badge,
+            activity_badge,
+            secondary_activity_badge,
+            pack_badge_arg,
+            cfg.auto_body_focus,
+            show_schlong,
+        );
+        let dds_path = compute_dds_path_for_slug(scene, pack_root, &spec.id, cfg);
+        dds::write_dds_dxt5(&dds_path, cfg.icon_size as u32, cfg.icon_size as u32, &rgba)?;
+        if cfg.export_png {
+            let mut png_path = dds_path.clone();
+            png_path.set_extension("png");
+            dds::write_png(&png_path, cfg.icon_size as u32, cfg.icon_size as u32, &rgba)?;
+        }
+        written_custom.push((spec.id.clone(), dds_path));
+    }
+
+    Ok((written_themes, written_custom))
 }
 
 /// Export a clean contact-sheet PNG grid from a list of `(scene, dds_path)` icons for rapid QA.

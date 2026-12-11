@@ -12,6 +12,7 @@ import { api } from "../api";
 import {
   getSceneOverride,
   type AppConfig,
+  type BodyPresetsDto,
   type ExportOverridesResult,
   type LibraryDto,
   type OverrideStore,
@@ -88,6 +89,29 @@ export function SettingsModal({
   const [draft, setDraft] = useState<AppConfig>({ ...config });
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [bodyPresets, setBodyPresets] = useState<BodyPresetsDto>({
+    female: [],
+    male: [],
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!draft.mods_root.trim()) {
+      setBodyPresets({ female: [], male: [] });
+      return;
+    }
+    api
+      .listBodyPresets(draft.mods_root, draft.mo2_profile)
+      .then((res) => {
+        if (!cancelled) setBodyPresets(res);
+      })
+      .catch(() => {
+        if (!cancelled) setBodyPresets({ female: [], male: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draft.mods_root, draft.mo2_profile]);
 
   const pickDir = async (
     field: "mods_root" | "output_root",
@@ -119,6 +143,8 @@ export function SettingsModal({
         !engineOk ||
         draft.mods_root !== config.mods_root ||
         draft.skeleton_path !== config.skeleton_path ||
+        draft.female_body_nif !== config.female_body_nif ||
+        draft.male_body_nif !== config.male_body_nif ||
         draft.schlong_nif !== config.schlong_nif ||
         draft.skyrim_data_dir !== config.skyrim_data_dir;
       await onSave(draft, needsReload);
@@ -228,6 +254,149 @@ export function SettingsModal({
             >
               <Wand2 className="w-3.5 h-3.5" />
             </button>
+          </div>
+        </div>
+
+        {/* Character Body Presets (3BA / BHUNP / CBBE & HIMBO / SOS / Custom .nif) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+          <div className="space-y-1">
+            <label className="text-xs text-slate-300 font-medium">
+              Female Body Preset (3BA / CBBE / BHUNP)
+            </label>
+            <div className="flex gap-1.5">
+              <select
+                value={
+                  draft.female_body_nif &&
+                  bodyPresets.female.some((p) => p.nif_path === draft.female_body_nif)
+                    ? draft.female_body_nif
+                    : draft.female_body_nif
+                      ? "__custom__"
+                      : ""
+                }
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === "__custom__") return;
+                  setDraft((d) => ({
+                    ...d,
+                    female_body_nif: v || null,
+                  }));
+                }}
+                className="flex-1 min-w-0 h-9 px-2.5 rounded-lg bg-[#0b0d13] border border-white/[0.09] text-xs text-slate-200 outline-none focus:border-amber-400/50"
+              >
+                <option value="">Auto (MO2 VFS priority / Vanilla)</option>
+                {bodyPresets.female.map((p) => {
+                  const badges = [
+                    ...p.tags,
+                    p.is_mo2_winner ? "MO2 Active" : !p.enabled ? "Disabled" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
+                    <option key={p.nif_path} value={p.nif_path}>
+                      {p.mod_name}
+                      {badges ? ` [${badges}]` : ""}
+                    </option>
+                  );
+                })}
+                {draft.female_body_nif &&
+                  !bodyPresets.female.some((p) => p.nif_path === draft.female_body_nif) && (
+                    <option value="__custom__">
+                      Custom: {draft.female_body_nif.split(/[\\/]/).slice(-2).join("/")}
+                    </option>
+                  )}
+              </select>
+              <button
+                type="button"
+                title="Browse for any custom femalebody_1.nif"
+                onClick={async () => {
+                  const f = await api.pickFile("Female Body NIF (3BA/CBBE/BHUNP)", "nif");
+                  if (f) setDraft((d) => ({ ...d, female_body_nif: f }));
+                }}
+                className="h-9 px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-xs text-slate-200 cursor-pointer shrink-0"
+              >
+                .nif
+              </button>
+              {draft.female_body_nif && (
+                <button
+                  type="button"
+                  title="Reset to Auto"
+                  onClick={() => setDraft((d) => ({ ...d, female_body_nif: null }))}
+                  className="h-9 px-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.08] text-xs text-slate-400 hover:text-white cursor-pointer shrink-0"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs text-slate-300 font-medium">
+              Male Body Preset (HIMBO / SOS / Custom)
+            </label>
+            <div className="flex gap-1.5">
+              <select
+                value={
+                  draft.male_body_nif &&
+                  bodyPresets.male.some((p) => p.nif_path === draft.male_body_nif)
+                    ? draft.male_body_nif
+                    : draft.male_body_nif
+                      ? "__custom__"
+                      : ""
+                }
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === "__custom__") return;
+                  setDraft((d) => ({
+                    ...d,
+                    male_body_nif: v || null,
+                  }));
+                }}
+                className="flex-1 min-w-0 h-9 px-2.5 rounded-lg bg-[#0b0d13] border border-white/[0.09] text-xs text-slate-200 outline-none focus:border-amber-400/50"
+              >
+                <option value="">Auto (MO2 VFS priority / Vanilla)</option>
+                {bodyPresets.male.map((p) => {
+                  const badges = [
+                    ...p.tags,
+                    p.is_mo2_winner ? "MO2 Active" : !p.enabled ? "Disabled" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
+                    <option key={p.nif_path} value={p.nif_path}>
+                      {p.mod_name}
+                      {badges ? ` [${badges}]` : ""}
+                    </option>
+                  );
+                })}
+                {draft.male_body_nif &&
+                  !bodyPresets.male.some((p) => p.nif_path === draft.male_body_nif) && (
+                    <option value="__custom__">
+                      Custom: {draft.male_body_nif.split(/[\\/]/).slice(-2).join("/")}
+                    </option>
+                  )}
+              </select>
+              <button
+                type="button"
+                title="Browse for any custom malebody_1.nif"
+                onClick={async () => {
+                  const f = await api.pickFile("Male Body NIF (HIMBO/SOS)", "nif");
+                  if (f) setDraft((d) => ({ ...d, male_body_nif: f }));
+                }}
+                className="h-9 px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-xs text-slate-200 cursor-pointer shrink-0"
+              >
+                .nif
+              </button>
+              {draft.male_body_nif && (
+                <button
+                  type="button"
+                  title="Reset to Auto"
+                  onClick={() => setDraft((d) => ({ ...d, male_body_nif: null }))}
+                  className="h-9 px-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.08] text-xs text-slate-400 hover:text-white cursor-pointer shrink-0"
+                >
+                  ×
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>

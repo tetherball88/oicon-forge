@@ -3,8 +3,10 @@ import type {
   ActivityBadgeOverride,
   AppConfig,
   BatchProgressDto,
+  BodyPresetsDto,
   BootstrapDto,
   CameraOverride,
+  CustomStyleSpec,
   ExportOverridesResult,
   IntentBadgeOverride,
   LibraryDto,
@@ -104,6 +106,12 @@ export const api = {
 
   autodetectSkeletonForMods: (modsRoot: string) =>
     invoke<string>("autodetect_skeleton_for_mods", { modsRoot }),
+
+  listBodyPresets: (modsRoot: string, mo2Profile?: string | null) =>
+    invoke<BodyPresetsDto>("list_body_presets", {
+      modsRoot,
+      mo2Profile: mo2Profile ?? null,
+    }),
 
   selectScene: (sceneIdx: number) =>
     invoke<SelectedSceneInfoDto>("select_scene", { sceneIdx }),
@@ -214,9 +222,58 @@ export const api = {
     return { width, height, fromDisk, rgba };
   },
 
+  renderCustomStylePreview: async (
+    sceneIdx: number,
+    customStyle: CustomStyleSpec,
+    timeNorm: number,
+    camera: CameraOverride | null,
+    actorSosBends: Record<number, number>,
+    showSchlong: boolean | null,
+    showAnimObjects: boolean | null,
+    hiddenAnimObjects: string[],
+    showFurniture: boolean | null,
+    showMagicBadge: boolean | null,
+    showClimaxBadge: boolean | null,
+    showPackBadge: boolean | null,
+    intentBadge: IntentBadgeOverride | null,
+    activityBadge: ActivityBadgeOverride | null,
+    secondaryActivityBadge: ActivityBadgeOverride | null,
+    preferDisk: boolean,
+  ): Promise<ThemeFramePayload> => {
+    const raw = await invoke<ArrayBuffer | number[]>("render_custom_style_preview", {
+      sceneIdx,
+      customStyle,
+      timeNorm,
+      camera,
+      actorSosBends: Object.keys(actorSosBends).length > 0 ? actorSosBends : null,
+      showSchlong,
+      showAnimObjects,
+      hiddenAnimObjects: hiddenAnimObjects.length > 0 ? hiddenAnimObjects : null,
+      showFurniture,
+      showMagicBadge,
+      showClimaxBadge,
+      showPackBadge,
+      intentBadge,
+      activityBadge,
+      secondaryActivityBadge,
+      preferDisk,
+    });
+    const bytes = toBinaryBytes(raw, 12);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = view.getUint32(0, true);
+    const height = view.getUint32(4, true);
+    const fromDisk = view.getUint32(8, true) !== 0;
+    const rgba = new Uint8ClampedArray(
+      bytes.buffer,
+      bytes.byteOffset + 12,
+      bytes.byteLength - 12,
+    );
+    return { width, height, fromDisk, rgba };
+  },
+
   readForgedDds: async (
     sceneIdx: number,
-    theme: MeshTheme,
+    theme: string,
   ): Promise<ThemeFramePayload | null> => {
     const raw = await invoke<ArrayBuffer | number[]>("read_forged_dds", { sceneIdx, theme });
     const bytes = toBinaryBytes(raw, 12);
@@ -249,7 +306,7 @@ export const api = {
     activityBadge: ActivityBadgeOverride | null,
     secondaryActivityBadge: ActivityBadgeOverride | null,
   ) =>
-    invoke<{ elapsed_ms: number; forged_themes: MeshTheme[] }>(
+    invoke<{ elapsed_ms: number; forged_themes: MeshTheme[]; forged_custom_styles?: string[] }>(
       "forge_single_scene",
       {
         sceneIdx,
@@ -291,7 +348,7 @@ export const api = {
 
   exportContactSheet: (
     sceneIndices: number[],
-    theme: MeshTheme,
+    theme: string,
     destPath: string,
   ) => invoke<number>("export_contact_sheet", { sceneIndices, theme, destPath }),
 };

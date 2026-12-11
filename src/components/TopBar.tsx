@@ -2,6 +2,7 @@ import {
   FolderOpen,
   FolderOutput,
   Hammer,
+  Palette,
   RefreshCw,
   Settings,
   Sparkles,
@@ -19,7 +20,9 @@ interface TopBarProps {
   onScanFolder: () => void;
   onRescan: () => void;
   onToggleTheme: (theme: MeshTheme) => void;
+  onToggleCustomStyle: (styleId: string) => void;
   onToggleAllThemes: () => void;
+  onOpenCustomStyles: (editId?: string | null) => void;
   onOpenOverridesModal: () => void;
   onOpenSettings: () => void;
 }
@@ -40,11 +43,17 @@ export function TopBar({
   onScanFolder,
   onRescan,
   onToggleTheme,
+  onToggleCustomStyle,
   onToggleAllThemes,
+  onOpenCustomStyles,
   onOpenOverridesModal,
   onOpenSettings,
 }: TopBarProps) {
-  const allSelected = config.selected_themes.length === ALL_THEMES.length;
+  const customStyles = config.custom_styles ?? [];
+  const selectedCustom = config.selected_custom_styles ?? [];
+  const allSelected =
+    config.selected_themes.length === ALL_THEMES.length &&
+    selectedCustom.length === customStyles.length;
   const folderName =
     config.scan_root.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ||
     config.scan_root;
@@ -122,6 +131,41 @@ export function TopBar({
             </button>
           );
         })}
+        {customStyles.map((st) => {
+          const active = selectedCustom.includes(st.id);
+          return (
+            <button
+              key={st.id}
+              onClick={() => onToggleCustomStyle(st.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onOpenCustomStyles(st.id);
+              }}
+              title={`Custom Style: ${st.name} (${st.mode}) — click to toggle, right-click to edit`}
+              className={`h-7 px-2 rounded-lg text-[11.5px] font-medium flex items-center gap-1.5 transition cursor-pointer border ${
+                active
+                  ? "bg-white/[0.11] border-amber-400/45 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                  : "bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+              }`}
+            >
+              <span
+                className="w-3 h-3 rounded-full shrink-0 ring-1 ring-black/40"
+                style={{
+                  background: `linear-gradient(135deg, ${st.male_primary} 50%, ${st.female_primary} 50%)`,
+                }}
+              />
+              <span className="max-w-[84px] truncate">{st.name}</span>
+            </button>
+          );
+        })}
+        <button
+          onClick={() => onOpenCustomStyles(null)}
+          title="Create or edit custom icon drawing styles"
+          className="h-7 px-2 rounded-lg text-[11px] font-medium flex items-center gap-1 text-amber-300/90 hover:text-amber-200 hover:bg-amber-400/12 border border-amber-400/25 transition cursor-pointer"
+        >
+          <Palette className="w-3 h-3" />
+          <span className="hidden lg:inline">Custom</span>
+        </button>
         <div className="w-px h-4 bg-white/[0.08] mx-0.5" />
         <button
           onClick={onToggleAllThemes}

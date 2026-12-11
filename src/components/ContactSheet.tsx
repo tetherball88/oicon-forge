@@ -5,6 +5,7 @@ import {
   ALL_THEMES,
   THEME_BY_ID,
   getSceneOverride,
+  type CustomStyleSpec,
   type MeshTheme,
   type OverrideStore,
   type SceneDto,
@@ -15,11 +16,13 @@ interface ContactSheetProps {
   scopeLabel: string;
   scenes: SceneDto[];
   overrides: OverrideStore;
-  theme: MeshTheme;
+  theme: string;
   selectedThemes: MeshTheme[];
+  customStyles: CustomStyleSpec[];
+  selectedCustomStyles: string[];
   forgedRevision: number;
   engineOk: boolean;
-  onThemeChange: (t: MeshTheme) => void;
+  onThemeChange: (t: string) => void;
   onOpenScene: (sceneIdx: number) => void;
   onForgeAll: () => void;
   onForgeMissing: () => void;
@@ -28,7 +31,8 @@ interface ContactSheetProps {
 
 interface TileProps {
   scene: SceneDto;
-  theme: MeshTheme;
+  theme: string;
+  tileBg: string;
   hasCustom: boolean;
   forgedRevision: number;
   onClick: () => void;
@@ -37,6 +41,7 @@ interface TileProps {
 function ContactSheetTile({
   scene,
   theme,
+  tileBg,
   hasCustom,
   forgedRevision,
   onClick,
@@ -83,8 +88,6 @@ function ContactSheetTile({
     };
   }, [inView, scene.index, theme, forgedRevision]);
 
-  const meta = THEME_BY_ID[theme];
-
   return (
     <button
       ref={cardRef}
@@ -95,7 +98,7 @@ function ContactSheetTile({
       {/* 128×128 Icon Box */}
       <div
         className="relative w-[128px] h-[128px] rounded-lg overflow-hidden border border-white/[0.08] flex items-center justify-center shrink-0"
-        style={{ backgroundColor: thumb ? meta.bg : "#0c0e14" }}
+        style={{ backgroundColor: thumb ? tileBg : "#0c0e14" }}
       >
         {thumb ? (
           <RgbaCanvas
@@ -142,6 +145,8 @@ export function ContactSheet({
   overrides,
   theme,
   selectedThemes,
+  customStyles,
+  selectedCustomStyles,
   forgedRevision,
   engineOk,
   onThemeChange,
@@ -150,13 +155,24 @@ export function ContactSheet({
   onForgeMissing,
   onExportPng,
 }: ContactSheetProps) {
+  const customId = theme.startsWith("custom:") ? theme.slice("custom:".length) : null;
+  const activeCustom = customId ? customStyles.find((s) => s.id === customId) : null;
+  const tileBg = activeCustom
+    ? activeCustom.bg_top
+    : (THEME_BY_ID[theme as MeshTheme]?.bg ?? "#14151a");
+
   const forgedCount = scenes.filter((s) =>
-    s.forged_themes.includes(theme),
+    customId
+      ? (s.forged_custom_styles ?? []).includes(customId)
+      : s.forged_themes.includes(theme as MeshTheme),
   ).length;
   const missingCount = scenes.filter(
     (s) =>
       s.has_all_hkx &&
-      selectedThemes.some((th) => !s.forged_themes.includes(th)),
+      (selectedThemes.some((th) => !s.forged_themes.includes(th)) ||
+        selectedCustomStyles.some(
+          (cid) => !(s.forged_custom_styles ?? []).includes(cid),
+        )),
   ).length;
 
   return (
@@ -198,6 +214,29 @@ export function ContactSheet({
                 <span className="hidden xl:inline">{t.label.split(" ")[0]}</span>
               </button>
             ))}
+            {customStyles.map((st) => {
+              const key = `custom:${st.id}`;
+              return (
+                <button
+                  key={key}
+                  onClick={() => onThemeChange(key)}
+                  title={`Custom: ${st.name}`}
+                  className={`h-6 px-2 rounded-lg text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer ${
+                    theme === key
+                      ? "bg-amber-400/20 text-amber-200"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{
+                      background: `linear-gradient(135deg, ${st.male_primary} 50%, ${st.female_primary} 50%)`,
+                    }}
+                  />
+                  <span className="hidden xl:inline max-w-[70px] truncate">{st.name}</span>
+                </button>
+              );
+            })}
           </div>
 
           <button
@@ -248,6 +287,7 @@ export function ContactSheet({
                 key={scene.key}
                 scene={scene}
                 theme={theme}
+                tileBg={tileBg}
                 hasCustom={Boolean(getSceneOverride(overrides, scene))}
                 forgedRevision={forgedRevision}
                 onClick={() => onOpenScene(scene.index)}

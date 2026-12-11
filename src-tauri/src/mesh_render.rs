@@ -67,6 +67,177 @@ impl MeshTheme {
     }
 }
 
+/// Rendering pipeline family for a user-defined custom icon drawing style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CustomStyleMode {
+    /// Filled gradient silhouettes with optional 3D shading and crisp contour outlines (like OStim Classic / Studio Clay).
+    SolidOutlined,
+    /// Glowing luminous contour tubes with inner/outer bloom on a dark tile (like Neon / Skyrim Gold).
+    LuminousTubes,
+    /// Clean flat ink/vector contour lines on a solid or parchment-style background (like Minimal White / Parchment).
+    VectorInk,
+}
+
+fn default_one_f32() -> f32 {
+    1.0
+}
+fn default_outline_strength() -> f32 {
+    0.92
+}
+fn default_shading_strength() -> f32 {
+    0.45
+}
+
+/// User-defined custom icon drawing style persisted in `oiconforge_config.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CustomStyleSpec {
+    /// URL/path-safe unique slug (e.g. `"cyber-gold"`), used as the icon subfolder name.
+    pub id: String,
+    /// Human-readable display name shown in the UI.
+    pub name: String,
+    pub mode: CustomStyleMode,
+    /// Top (or outer vignette) background hex color (`#RRGGBB`).
+    pub bg_top: String,
+    /// Bottom (or center) background hex color (`#RRGGBB`).
+    pub bg_bottom: String,
+    /// Optional tile border hex color (`#RRGGBB`); `None` or empty disables the border.
+    #[serde(default)]
+    pub border_color: Option<String>,
+    /// Primary male actor hex color (top fill / bright core / stroke).
+    pub male_primary: String,
+    /// Secondary male actor hex color (bottom fill / glow / rim).
+    pub male_secondary: String,
+    /// Primary female actor hex color (top fill / bright core / stroke).
+    pub female_primary: String,
+    /// Secondary female actor hex color (bottom fill / glow / rim).
+    pub female_secondary: String,
+    /// AnimObject prop hex color.
+    pub prop_color: String,
+    /// Furniture hex color.
+    pub furniture_color: String,
+    /// Outline / ink hex color (used by `SolidOutlined`).
+    pub outline_color: String,
+    /// Contour stroke thickness multiplier (`0.4..=2.0`, default `1.0`).
+    #[serde(default = "default_one_f32")]
+    pub outline_width: f32,
+    /// Outline opacity (`0.0..=1.0`, default `0.92`).
+    #[serde(default = "default_outline_strength")]
+    pub outline_strength: f32,
+    /// 3D directional shading strength for `SolidOutlined` (`0.0` = flat 2D cel, `1.0` = full studio 3D).
+    #[serde(default = "default_shading_strength")]
+    pub shading_strength: f32,
+    /// Glow/bloom intensity multiplier for `LuminousTubes` (`0.0..=1.5`, default `1.0`).
+    #[serde(default = "default_one_f32")]
+    pub glow_strength: f32,
+    /// Whether the background is light (switches corner badges to dark-on-light parchment styling).
+    #[serde(default)]
+    pub light_bg: bool,
+}
+
+/// Sanitize a custom style ID into a safe lowercase path slug that never collides with built-in themes.
+pub fn sanitize_custom_style_id(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_dash = true;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        out = "custom-style".to_string();
+    }
+    let reserved = [
+        "ostim",
+        "neon",
+        "skyrim-gold",
+        "minimal-white",
+        "parchment",
+        "clay",
+        "shaded",
+    ];
+    if reserved.contains(&out.as_str()) {
+        out.push_str("-custom");
+    }
+    out
+}
+
+/// Parse `#RRGGBB` (or `RRGGBB`) into linear-ish `[0.0..1.0; 3]` RGB.
+pub fn parse_hex_rgb(hex: &str, fallback: [f32; 3]) -> [f32; 3] {
+    let s = hex.trim().trim_start_matches('#');
+    if s.len() != 6 {
+        return fallback;
+    }
+    let Ok(r) = u8::from_str_radix(&s[0..2], 16) else {
+        return fallback;
+    };
+    let Ok(g) = u8::from_str_radix(&s[2..4], 16) else {
+        return fallback;
+    };
+    let Ok(b) = u8::from_str_radix(&s[4..6], 16) else {
+        return fallback;
+    };
+    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
+}
+
+/// Gently rotate hue/brightness for 2nd/3rd/4th same-sex actors in multi-actor scenes so they remain distinct.
+fn shift_rgb_for_rank(rgb: [f32; 3], rank: usize) -> [f32; 3] {
+    if rank == 0 {
+        return rgb;
+    }
+    let max_c = rgb[0].max(rgb[1]).max(rgb[2]);
+    let min_c = rgb[0].min(rgb[1]).min(rgb[2]);
+    let d = max_c - min_c;
+    let l = (max_c + min_c) * 0.5;
+    let mut h = if d < 1e-5 {
+        0.0
+    } else if (max_c - rgb[0]).abs() < 1e-5 {
+        ((rgb[1] - rgb[2]) / d).rem_euclid(6.0) / 6.0
+    } else if (max_c - rgb[1]).abs() < 1e-5 {
+        ((rgb[2] - rgb[0]) / d + 2.0) / 6.0
+    } else {
+        ((rgb[0] - rgb[1]) / d + 4.0) / 6.0
+    };
+    let s = if d < 1e-5 {
+        0.0
+    } else {
+        d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-5)
+    };
+    const HUE_OFFSETS: [f32; 5] = [0.09, -0.09, 0.17, -0.17, 0.25];
+    const LUM_OFFSETS: [f32; 5] = [0.05, -0.06, 0.08, -0.09, 0.0];
+    let k = (rank - 1) % HUE_OFFSETS.len();
+    h = (h + HUE_OFFSETS[k]).rem_euclid(1.0);
+    let l2 = (l + LUM_OFFSETS[k]).clamp(0.12, 0.90);
+    let c = (1.0 - (2.0 * l2 - 1.0).abs()) * s.clamp(0.0, 1.0);
+    let hp = h * 6.0;
+    let x = c * (1.0 - (hp.rem_euclid(2.0) - 1.0).abs());
+    let (r1, g1, b1) = if hp < 1.0 {
+        (c, x, 0.0)
+    } else if hp < 2.0 {
+        (x, c, 0.0)
+    } else if hp < 3.0 {
+        (0.0, c, x)
+    } else if hp < 4.0 {
+        (0.0, x, c)
+    } else if hp < 5.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+    let m = l2 - c * 0.5;
+    [
+        (r1 + m).clamp(0.0, 1.0),
+        (g1 + m).clamp(0.0, 1.0),
+        (b1 + m).clamp(0.0, 1.0),
+    ]
+}
+
 /// OStimNet encounter intent badge stamped into the top-left corner of generated icons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1823,8 +1994,13 @@ fn build_skull_filler_mesh(actor: &PosedActor, is_male: bool, compute_normals: b
     let h_fwd = hq.rotate_vec3(Vec3::new(0.0, 1.0, 0.0)).normalize();
     let h_up = hq.rotate_vec3(Vec3::new(0.0, 0.0, 1.0)).normalize();
 
-    let center = head.add(h_up.scale(4.6)).add(h_fwd.scale(1.2));
-    let (rx, ry, rz) = if is_male { (6.1, 7.6, 7.6) } else { (5.8, 7.2, 7.2) };
+    let sc = if actor.scale > 0.01 { actor.scale } else { 1.0 };
+    let center = head.add(h_up.scale(4.6 * sc)).add(h_fwd.scale(1.2 * sc));
+    let (rx, ry, rz) = if is_male {
+        (6.1 * sc, 7.6 * sc, 7.6 * sc)
+    } else {
+        (5.8 * sc, 7.2 * sc, 7.2 * sc)
+    };
 
     const LAT: usize = 10;
     const LON: usize = 16;
@@ -1894,14 +2070,15 @@ fn build_female_hair_mesh(actor: &PosedActor, compute_normals: bool) -> Option<P
     let h_fwd = hq.rotate_vec3(Vec3::new(0.0, 1.0, 0.0)).normalize();
     let h_up = hq.rotate_vec3(Vec3::new(0.0, 0.0, 1.0)).normalize();
 
+    let sc = if actor.scale > 0.01 { actor.scale } else { 1.0 };
     let gravity = Vec3::new(0.0, 0.0, -1.0);
-    let skull_c = head.add(h_up.scale(4.8)).add(h_fwd.scale(0.8));
+    let skull_c = head.add(h_up.scale(4.8 * sc)).add(h_fwd.scale(0.8 * sc));
     let drape_dir = h_up
         .scale(-0.48)
         .add(gravity.scale(0.72))
         .add(h_fwd.scale(-0.18))
         .normalize();
-    let nape_anchor = skull_c.add(h_up.scale(-0.8)).sub(h_fwd.scale(5.4));
+    let nape_anchor = skull_c.add(h_up.scale(-0.8 * sc)).sub(h_fwd.scale(5.4 * sc));
 
     const RINGS: usize = 18;
     const SEGS: usize = 16;
@@ -1914,16 +2091,28 @@ fn build_female_hair_mesh(actor: &PosedActor, compute_normals: bool) -> Option<P
             let cap_taper = (u * std::f32::consts::FRAC_PI_2).sin().powf(0.55);
             let ang = 0.48 - u * 2.10;
             let rad_dir = h_up.scale(ang.cos()).add(h_fwd.scale(ang.sin())).normalize();
-            let c = skull_c.add(rad_dir.scale(4.9 + u * 0.7));
-            (c, rad_dir, 6.7 * cap_taper, (0.4 + 2.1 * cap_taper).min(2.5), 2.4 * cap_taper)
+            let c = skull_c.add(rad_dir.scale((4.9 + u * 0.7) * sc));
+            (
+                c,
+                rad_dir,
+                6.7 * cap_taper * sc,
+                (0.4 + 2.1 * cap_taper).min(2.5) * sc,
+                2.4 * cap_taper * sc,
+            )
         } else {
             let u = (t - 0.42) / 0.58;
             let tip_taper = (1.0 - u).powf(0.65);
-            let wave = (u * std::f32::consts::PI * 2.0).sin() * 1.5 * u;
-            let c = nape_anchor.add(drape_dir.scale(u * 20.5)).sub(h_fwd.scale(wave));
+            let wave = (u * std::f32::consts::PI * 2.0).sin() * 1.5 * u * sc;
+            let c = nape_anchor.add(drape_dir.scale(u * 20.5 * sc)).sub(h_fwd.scale(wave));
             let out_n = h_right.cross(drape_dir).normalize();
             let out_n = if out_n.dot(h_fwd) > 0.0 { out_n.scale(-1.0) } else { out_n };
-            (c, out_n, (6.7 * tip_taper).max(0.35), (2.5 * tip_taper).max(0.25), 0.0)
+            (
+                c,
+                out_n,
+                (6.7 * tip_taper).max(0.35) * sc,
+                (2.5 * tip_taper).max(0.25) * sc,
+                0.0,
+            )
         };
 
         for s in 0..=SEGS {
@@ -2697,6 +2886,54 @@ pub fn render_skinned_scene_with_props_and_world_camera(
     auto_body_focus: bool,
     show_schlong: bool,
 ) -> (Vec<u8>, CameraOverride, Option<WorldCamera>) {
+    render_skinned_scene_with_style(
+        actors,
+        female_meshes,
+        male_meshes,
+        bind_world,
+        extra_props,
+        furniture,
+        size,
+        theme,
+        None,
+        camera_override,
+        fixed_world_camera,
+        fast_preview,
+        show_magic_badge,
+        show_climax_badge,
+        intent_badge,
+        activity_badge,
+        secondary_activity_badge,
+        pack_badge,
+        auto_body_focus,
+        show_schlong,
+    )
+}
+
+/// Render a posed scene using either a built-in `MeshTheme` or an optional user-defined `CustomStyleSpec`.
+#[allow(clippy::too_many_arguments)]
+pub fn render_skinned_scene_with_style(
+    actors: &[PosedActor],
+    female_meshes: &CharacterMeshSet,
+    male_meshes: &CharacterMeshSet,
+    bind_world: &HashMap<String, QsTransform>,
+    extra_props: &[(&AnimObjectMesh, usize)],
+    furniture: Option<(&FurnitureMesh, [f32; 4])>,
+    size: usize,
+    theme: MeshTheme,
+    custom_style: Option<&CustomStyleSpec>,
+    camera_override: Option<CameraOverride>,
+    fixed_world_camera: Option<(WorldCamera, CameraOverride)>,
+    fast_preview: bool,
+    show_magic_badge: bool,
+    show_climax_badge: bool,
+    intent_badge: Option<IntentBadge>,
+    activity_badge: Option<ActivityBadge>,
+    secondary_activity_badge: Option<ActivityBadge>,
+    pack_badge: Option<&PackBadgeIcon>,
+    auto_body_focus: bool,
+    show_schlong: bool,
+) -> (Vec<u8>, CameraOverride, Option<WorldCamera>) {
     let needs_normals = theme.needs_normals();
     let mut posed_meshes: Vec<PosedMesh> =
         Vec::with_capacity(actors.len() * 6 + extra_props.len() * 2 + 2);
@@ -2937,34 +3174,77 @@ pub fn render_skinned_scene_with_props_and_world_camera(
     let total_ids = actors.len() + prop_count + furn_count;
     let mut palettes = Vec::with_capacity(total_ids);
     let mut fill_palettes = Vec::with_capacity(total_ids);
-    for a in actors {
-        let rank = match a.sex {
-            Sex::Male => {
-                let r = m_cnt;
-                m_cnt += 1;
-                r
-            }
-            Sex::Female | Sex::Unknown => {
-                let r = f_cnt;
-                f_cnt += 1;
-                r
-            }
+    if let Some(spec) = custom_style {
+        let m_pri = parse_hex_rgb(&spec.male_primary, [0.41, 0.66, 1.0]);
+        let m_sec = parse_hex_rgb(&spec.male_secondary, [0.22, 0.44, 0.85]);
+        let f_pri = parse_hex_rgb(&spec.female_primary, [0.91, 0.35, 0.77]);
+        let f_sec = parse_hex_rgb(&spec.female_secondary, [0.68, 0.18, 0.56]);
+        let p_col = parse_hex_rgb(&spec.prop_color, [0.92, 0.78, 0.42]);
+        let u_col = parse_hex_rgb(&spec.furniture_color, [0.52, 0.48, 0.44]);
+        let lighten = |c: [f32; 3], amt: f32| -> [f32; 3] {
+            [
+                c[0] + (1.0 - c[0]) * amt,
+                c[1] + (1.0 - c[1]) * amt,
+                c[2] + (1.0 - c[2]) * amt,
+            ]
         };
-        palettes.push(theme_tube_palette(theme, a.sex, rank));
-        fill_palettes.push(theme_fill_palette(theme, a.sex, rank));
-    }
-    for _ in 0..prop_count {
-        palettes.push(prop_tube_palette(theme));
-        fill_palettes.push(prop_fill_palette(theme));
-    }
-    for _ in 0..furn_count {
-        palettes.push(furniture_tube_palette(theme));
-        fill_palettes.push(furniture_fill_palette(theme));
+        let darken = |c: [f32; 3], mul: f32| -> [f32; 3] { [c[0] * mul, c[1] * mul, c[2] * mul] };
+        for a in actors {
+            let (base_p, base_s, rank) = match a.sex {
+                Sex::Male => {
+                    let r = m_cnt;
+                    m_cnt += 1;
+                    (m_pri, m_sec, r)
+                }
+                Sex::Female | Sex::Unknown => {
+                    let r = f_cnt;
+                    f_cnt += 1;
+                    (f_pri, f_sec, r)
+                }
+            };
+            let pri = shift_rgb_for_rank(base_p, rank);
+            let sec = shift_rgb_for_rank(base_s, rank);
+            palettes.push((lighten(pri, 0.65), pri, sec));
+            fill_palettes.push((pri, sec));
+        }
+        for _ in 0..prop_count {
+            palettes.push((lighten(p_col, 0.55), p_col, darken(p_col, 0.75)));
+            fill_palettes.push((p_col, darken(p_col, 0.76)));
+        }
+        for _ in 0..furn_count {
+            palettes.push((lighten(u_col, 0.45), u_col, darken(u_col, 0.72)));
+            fill_palettes.push((u_col, darken(u_col, 0.72)));
+        }
+    } else {
+        for a in actors {
+            let rank = match a.sex {
+                Sex::Male => {
+                    let r = m_cnt;
+                    m_cnt += 1;
+                    r
+                }
+                Sex::Female | Sex::Unknown => {
+                    let r = f_cnt;
+                    f_cnt += 1;
+                    r
+                }
+            };
+            palettes.push(theme_tube_palette(theme, a.sex, rank));
+            fill_palettes.push(theme_fill_palette(theme, a.sex, rank));
+        }
+        for _ in 0..prop_count {
+            palettes.push(prop_tube_palette(theme));
+            fill_palettes.push(prop_fill_palette(theme));
+        }
+        for _ in 0..furn_count {
+            palettes.push(furniture_tube_palette(theme));
+            fill_palettes.push(furniture_fill_palette(theme));
+        }
     }
 
     let mut hi_rgba = vec![[0.0f32; 4]; n_pix];
 
-    if theme == MeshTheme::Shaded {
+    if theme == MeshTheme::Shaded && custom_style.is_none() {
         let light = Vec3::new(-0.35, 0.55, 0.76).normalize();
         for idx in 0..n_pix {
             let aid = abuf[idx];
@@ -2986,45 +3266,73 @@ pub fn render_skinned_scene_with_props_and_world_camera(
         }
     } else {
         let contour_pts = extract_smooth_contours(&abuf, &zbuf, &nbuf, &pbuf, w, h, total_ids, cam.half_extent);
-        match theme {
-            MeshTheme::Neon | MeshTheme::SkyrimGold => {
-                shade_luminous_tubes(&contour_pts, &abuf, &palettes, w, h, size, theme, &mut hi_rgba);
+        if let Some(spec) = custom_style {
+            match spec.mode {
+                CustomStyleMode::LuminousTubes => {
+                    shade_custom_luminous_tubes(&contour_pts, &abuf, &palettes, w, h, size, spec, &mut hi_rgba);
+                }
+                CustomStyleMode::VectorInk => {
+                    shade_custom_vector_ink(&contour_pts, &abuf, &palettes, w, h, size, spec, &mut hi_rgba);
+                }
+                CustomStyleMode::SolidOutlined => {
+                    shade_custom_solid_outlined(&contour_pts, &abuf, &nbuf, &fill_palettes, w, h, size, spec, &mut hi_rgba);
+                }
             }
-            MeshTheme::MinimalWhite | MeshTheme::Parchment => {
-                shade_vector_ink(&contour_pts, &abuf, &palettes, w, h, size, theme, &mut hi_rgba);
+        } else {
+            match theme {
+                MeshTheme::Neon | MeshTheme::SkyrimGold => {
+                    shade_luminous_tubes(&contour_pts, &abuf, &palettes, w, h, size, theme, &mut hi_rgba);
+                }
+                MeshTheme::MinimalWhite | MeshTheme::Parchment => {
+                    shade_vector_ink(&contour_pts, &abuf, &palettes, w, h, size, theme, &mut hi_rgba);
+                }
+                MeshTheme::Ostim | MeshTheme::Clay => {
+                    shade_solid_outlined(&contour_pts, &abuf, &nbuf, &fill_palettes, w, h, size, theme, &mut hi_rgba);
+                }
+                MeshTheme::Shaded => unreachable!(),
             }
-            MeshTheme::Ostim | MeshTheme::Clay => {
-                shade_solid_outlined(&contour_pts, &abuf, &nbuf, &fill_palettes, w, h, size, theme, &mut hi_rgba);
-            }
-            MeshTheme::Shaded => unreachable!(),
         }
     }
 
-    if theme != MeshTheme::Shaded {
+    let badge_theme = if let Some(spec) = custom_style {
+        if spec.light_bg {
+            MeshTheme::Parchment
+        } else {
+            match spec.mode {
+                CustomStyleMode::SolidOutlined => MeshTheme::Ostim,
+                CustomStyleMode::LuminousTubes => MeshTheme::Neon,
+                CustomStyleMode::VectorInk => MeshTheme::MinimalWhite,
+            }
+        }
+    } else {
+        theme
+    };
+
+    if theme != MeshTheme::Shaded || custom_style.is_some() {
         // Top-left: Mood / Intent
         if let Some(intent) = intent_badge {
-            draw_intent_badge(&mut hi_rgba, w, h, theme, intent);
+            draw_intent_badge(&mut hi_rgba, w, h, badge_theme, intent);
         }
         // Top-right: Animation Pack logo badge
         if let Some(pack_icon) = pack_badge {
-            draw_pack_badge(&mut hi_rgba, w, h, theme, pack_icon);
+            draw_pack_badge(&mut hi_rgba, w, h, badge_theme, pack_icon);
         }
         // Bottom-left (stacked): Climax at slot 0; Magic at slot 0 (or slot 1 above Climax)
         if show_climax_badge {
-            draw_climax_badge(&mut hi_rgba, w, h, theme);
+            draw_climax_badge(&mut hi_rgba, w, h, badge_theme);
         }
         if show_magic_badge {
             let magic_slot = if show_climax_badge { 1 } else { 0 };
-            draw_magic_sparkles_badge(&mut hi_rgba, w, h, theme, magic_slot);
+            draw_magic_sparkles_badge(&mut hi_rgba, w, h, badge_theme, magic_slot);
         }
         // Bottom-right (stacked): Primary Activity at slot 0; Secondary Activity at slot 1
         if let Some(activity) = activity_badge {
-            draw_activity_badge(&mut hi_rgba, w, h, theme, activity, 0);
+            draw_activity_badge(&mut hi_rgba, w, h, badge_theme, activity, 0);
         }
         if let Some(sec_activity) = secondary_activity_badge {
             if Some(sec_activity) != activity_badge {
                 let slot = if activity_badge.is_some() { 1 } else { 0 };
-                draw_activity_badge(&mut hi_rgba, w, h, theme, sec_activity, slot);
+                draw_activity_badge(&mut hi_rgba, w, h, badge_theme, sec_activity, slot);
             }
         }
     }
@@ -3403,6 +3711,402 @@ fn shade_solid_outlined(
                 }
             }
             hi_rgba[idx] = [col[0].clamp(0.0, 1.0), col[1].clamp(0.0, 1.0), col[2].clamp(0.0, 1.0), 1.0];
+        }
+    }
+}
+
+fn shade_custom_luminous_tubes(
+    contour_pts: &[ContourPoint],
+    abuf: &[i16],
+    palettes: &[([f32; 3], [f32; 3], [f32; 3])],
+    w: usize,
+    h: usize,
+    size: usize,
+    spec: &CustomStyleSpec,
+    hi_rgba: &mut [[f32; 4]],
+) {
+    let n_pix = w * h;
+    let width_mul = spec.outline_width.clamp(0.4, 2.0);
+    let r_tube_base = (if size <= 128 {
+        (w as f32) * 0.0060
+    } else {
+        (w as f32) * 0.0054
+    }) * width_mul;
+
+    let mut best_neon_w = vec![0.0f32; n_pix];
+    let mut best_core_w = vec![0.0f32; n_pix];
+    let mut best_aid = vec![-1i16; n_pix];
+    let mut best_z = vec![f32::MAX; n_pix];
+
+    for pt in contour_pts {
+        let r_tube = r_tube_base * pt.r_scale;
+        let max_r = r_tube * 1.9;
+        let max_d2 = max_r * max_r;
+        let inv_2sig_neon = 0.5 / (r_tube * r_tube);
+        let r_core = r_tube * 0.42;
+        let inv_2sig_core = 0.5 / (r_core * r_core);
+        let splat_r = max_r.ceil() as isize;
+        let x0 = (pt.x.floor() as isize - splat_r).max(0) as usize;
+        let x1 = (pt.x.ceil() as isize + splat_r).min((w - 1) as isize) as usize;
+        let y0 = (pt.y.floor() as isize - splat_r).max(0) as usize;
+        let y1 = (pt.y.ceil() as isize + splat_r).min((h - 1) as isize) as usize;
+        for py in y0..=y1 {
+            let dy = py as f32 - pt.y;
+            let dy2 = dy * dy;
+            let row = py * w;
+            for px in x0..=x1 {
+                let dx = px as f32 - pt.x;
+                let d2 = dx * dx + dy2;
+                if d2 >= max_d2 {
+                    continue;
+                }
+                let nw = (-d2 * inv_2sig_neon).exp() * pt.strength;
+                let cw = (-d2 * inv_2sig_core).exp() * pt.strength;
+                let idx = row + px;
+                let cur_aid = best_aid[idx];
+                if cur_aid < 0 || cur_aid == pt.aid as i16 {
+                    if nw > best_neon_w[idx] {
+                        best_neon_w[idx] = nw;
+                        best_aid[idx] = pt.aid as i16;
+                        best_z[idx] = pt.z;
+                    }
+                    if cw > best_core_w[idx] {
+                        best_core_w[idx] = cw;
+                    }
+                } else {
+                    let front_bias = if pt.z < best_z[idx] - 1.5 {
+                        1.45
+                    } else if pt.z > best_z[idx] + 1.5 {
+                        0.68
+                    } else {
+                        1.0
+                    };
+                    if nw * front_bias > best_neon_w[idx] {
+                        best_neon_w[idx] = nw;
+                        best_core_w[idx] = cw;
+                        best_aid[idx] = pt.aid as i16;
+                        best_z[idx] = pt.z;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut core_buf = vec![[0.0f32; 3]; n_pix];
+    let mut glow_src = vec![[0.0f32; 3]; n_pix];
+    let core_mix = 0.78f32;
+    let line_mul = spec.outline_strength.clamp(0.15, 1.2);
+    for idx in 0..n_pix {
+        let aid = best_aid[idx];
+        if aid < 0 {
+            continue;
+        }
+        let jacket = best_neon_w[idx].powf(0.88) * line_mul;
+        let hot = best_core_w[idx].powf(1.10);
+        let (core, neon, bloom) = palettes[aid as usize];
+        for c in 0..3 {
+            let tube = neon[c] * (1.0 - hot * core_mix) + core[c] * (hot * core_mix);
+            core_buf[idx][c] = tube * jacket;
+            glow_src[idx][c] = bloom[c] * jacket;
+        }
+    }
+
+    let glow_k = spec.glow_strength.clamp(0.0, 1.5);
+    let sigma_in = (w as f32) * 0.0090;
+    let sigma_out = (w as f32) * 0.028;
+    let inner_glow = if glow_k > 0.01 {
+        gaussian_blur_rgb(&glow_src, w, h, sigma_in.max(1.8))
+    } else {
+        vec![[0.0f32; 3]; n_pix]
+    };
+    let outer_glow = if glow_k > 0.01 {
+        gaussian_blur_rgb(&glow_src, w, h, sigma_out.max(5.5))
+    } else {
+        vec![[0.0f32; 3]; n_pix]
+    };
+
+    let bg_top = parse_hex_rgb(&spec.bg_top, [0.078, 0.082, 0.102]);
+    let bg_bot = parse_hex_rgb(&spec.bg_bottom, [0.055, 0.058, 0.075]);
+    let border_col = spec
+        .border_color
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| parse_hex_rgb(s, [0.035, 0.038, 0.048]));
+    let border_px = (w / 64).max(2);
+    let hf_f = h as f32;
+    let g_out_k = 0.85 * glow_k;
+    let g_in_k = 1.08 * glow_k;
+
+    for py in 0..h {
+        let vt = py as f32 / hf_f;
+        let row = py * w;
+        for px in 0..w {
+            let idx = row + px;
+            let is_border = border_col.is_some()
+                && (px < border_px || py < border_px || px >= w - border_px || py >= h - border_px);
+            if let (true, Some(bc)) = (is_border, border_col) {
+                hi_rgba[idx] = [bc[0], bc[1], bc[2], 1.0];
+                continue;
+            }
+            let is_inside = abuf[idx] >= 0;
+            let dim_out = if is_inside { 0.46 } else { 1.0 };
+            let dim_in = if is_inside { 0.78 } else { 1.0 };
+            for c in 0..3 {
+                let bg_c = bg_top[c] * (1.0 - vt) + bg_bot[c] * vt;
+                let raw_glow = outer_glow[idx][c] * g_out_k * dim_out
+                    + inner_glow[idx][c] * g_in_k * dim_in;
+                let sat_glow = raw_glow / (1.0 + raw_glow * 0.72);
+                let v = bg_c + sat_glow + core_buf[idx][c] * 1.18;
+                hi_rgba[idx][c] = (v / (1.0 + v * 0.10)).clamp(0.0, 1.0);
+            }
+            hi_rgba[idx][3] = 1.0;
+        }
+    }
+}
+
+fn shade_custom_vector_ink(
+    contour_pts: &[ContourPoint],
+    abuf: &[i16],
+    palettes: &[([f32; 3], [f32; 3], [f32; 3])],
+    w: usize,
+    h: usize,
+    size: usize,
+    spec: &CustomStyleSpec,
+    hi_rgba: &mut [[f32; 4]],
+) {
+    let n_pix = w * h;
+    let width_mul = spec.outline_width.clamp(0.4, 2.0);
+    let r_stroke_base =
+        (if size <= 128 { (w as f32) * 0.0064 } else { (w as f32) * 0.0052 }) * width_mul;
+    let aa = (w as f32 * 0.0022).max(1.0);
+    let inv_2aa = 0.5 / aa;
+
+    let mut best_cov = vec![0.0f32; n_pix];
+    let mut best_aid = vec![-1i16; n_pix];
+    let mut best_z = vec![f32::MAX; n_pix];
+
+    for pt in contour_pts {
+        let r_s = r_stroke_base * pt.r_scale;
+        let max_r = r_s + aa;
+        let max_d2 = max_r * max_r;
+        let splat_r = max_r.ceil() as isize;
+        let x0 = (pt.x.floor() as isize - splat_r).max(0) as usize;
+        let x1 = (pt.x.ceil() as isize + splat_r).min((w - 1) as isize) as usize;
+        let y0 = (pt.y.floor() as isize - splat_r).max(0) as usize;
+        let y1 = (pt.y.ceil() as isize + splat_r).min((h - 1) as isize) as usize;
+        for py in y0..=y1 {
+            let dy = py as f32 - pt.y;
+            let dy2 = dy * dy;
+            let row = py * w;
+            for px in x0..=x1 {
+                let dx = px as f32 - pt.x;
+                let d2 = dx * dx + dy2;
+                if d2 >= max_d2 {
+                    continue;
+                }
+                let t = ((max_r - d2.sqrt()) * inv_2aa).clamp(0.0, 1.0);
+                let cov = t * t * (3.0 - 2.0 * t) * pt.strength;
+                let idx = row + px;
+                let cur_aid = best_aid[idx];
+                if cur_aid < 0 || cur_aid == pt.aid as i16 {
+                    if cov > best_cov[idx] {
+                        best_cov[idx] = cov;
+                        best_aid[idx] = pt.aid as i16;
+                        best_z[idx] = pt.z;
+                    }
+                } else {
+                    let front_bias = if pt.z < best_z[idx] - 1.5 {
+                        1.50
+                    } else if pt.z > best_z[idx] + 1.5 {
+                        0.65
+                    } else {
+                        1.0
+                    };
+                    if cov * front_bias > best_cov[idx] {
+                        best_cov[idx] = cov;
+                        best_aid[idx] = pt.aid as i16;
+                        best_z[idx] = pt.z;
+                    }
+                }
+            }
+        }
+    }
+
+    let bg_top = parse_hex_rgb(&spec.bg_top, [0.082, 0.086, 0.102]);
+    let bg_bot = parse_hex_rgb(&spec.bg_bottom, [0.062, 0.066, 0.082]);
+    let border_col = spec
+        .border_color
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| parse_hex_rgb(s, [0.035, 0.038, 0.048]));
+    let border_px = (w / 64).max(2);
+    let hf_f = h as f32;
+    let stroke_str = spec.outline_strength.clamp(0.0, 1.0);
+    let tint_amt = if spec.light_bg { 0.11 } else { 0.065 };
+
+    for py in 0..h {
+        let vt = py as f32 / hf_f;
+        let row = py * w;
+        for px in 0..w {
+            let idx = row + px;
+            let is_border = border_col.is_some()
+                && (px < border_px || py < border_px || px >= w - border_px || py >= h - border_px);
+            if let (true, Some(bc)) = (is_border, border_col) {
+                hi_rgba[idx] = [bc[0], bc[1], bc[2], 1.0];
+                continue;
+            }
+            let base = [
+                bg_top[0] * (1.0 - vt) + bg_bot[0] * vt,
+                bg_top[1] * (1.0 - vt) + bg_bot[1] * vt,
+                bg_top[2] * (1.0 - vt) + bg_bot[2] * vt,
+            ];
+            let aid = abuf[idx];
+            let mut col = if aid >= 0 {
+                let (_, stroke, _) = palettes[aid as usize];
+                [
+                    base[0] * (1.0 - tint_amt) + stroke[0] * tint_amt,
+                    base[1] * (1.0 - tint_amt) + stroke[1] * tint_amt,
+                    base[2] * (1.0 - tint_amt) + stroke[2] * tint_amt,
+                ]
+            } else {
+                base
+            };
+
+            let s_aid = best_aid[idx];
+            if s_aid >= 0 && best_cov[idx] > 0.0 {
+                let (_, stroke_col, _) = palettes[s_aid as usize];
+                let a = (best_cov[idx] * stroke_str).clamp(0.0, 1.0);
+                for c in 0..3 {
+                    col[c] = col[c] * (1.0 - a) + stroke_col[c] * a;
+                }
+            }
+            hi_rgba[idx] = [
+                col[0].clamp(0.0, 1.0),
+                col[1].clamp(0.0, 1.0),
+                col[2].clamp(0.0, 1.0),
+                1.0,
+            ];
+        }
+    }
+}
+
+fn shade_custom_solid_outlined(
+    contour_pts: &[ContourPoint],
+    abuf: &[i16],
+    nbuf: &[Vec3],
+    fill_palettes: &[([f32; 3], [f32; 3])],
+    w: usize,
+    h: usize,
+    size: usize,
+    spec: &CustomStyleSpec,
+    hi_rgba: &mut [[f32; 4]],
+) {
+    let n_pix = w * h;
+    let width_mul = spec.outline_width.clamp(0.4, 2.0);
+    let r_out_base =
+        (if size <= 128 { (w as f32) * 0.0054 } else { (w as f32) * 0.0046 }) * width_mul;
+    let aa = (w as f32 * 0.0020).max(0.9);
+    let inv_2aa = 0.5 / aa;
+
+    let mut outline_cov = vec![0.0f32; n_pix];
+    if spec.outline_strength > 0.005 {
+        for pt in contour_pts {
+            let r_s = r_out_base * pt.r_scale;
+            let max_r = r_s + aa;
+            let max_d2 = max_r * max_r;
+            let splat_r = max_r.ceil() as isize;
+            let x0 = (pt.x.floor() as isize - splat_r).max(0) as usize;
+            let x1 = (pt.x.ceil() as isize + splat_r).min((w - 1) as isize) as usize;
+            let y0 = (pt.y.floor() as isize - splat_r).max(0) as usize;
+            let y1 = (pt.y.ceil() as isize + splat_r).min((h - 1) as isize) as usize;
+            for py in y0..=y1 {
+                let dy = py as f32 - pt.y;
+                let dy2 = dy * dy;
+                let row = py * w;
+                for px in x0..=x1 {
+                    let dx = px as f32 - pt.x;
+                    let d2 = dx * dx + dy2;
+                    if d2 >= max_d2 {
+                        continue;
+                    }
+                    let t = ((max_r - d2.sqrt()) * inv_2aa).clamp(0.0, 1.0);
+                    let cov = t * t * (3.0 - 2.0 * t) * pt.strength;
+                    let idx = row + px;
+                    if cov > outline_cov[idx] {
+                        outline_cov[idx] = cov;
+                    }
+                }
+            }
+        }
+    }
+
+    let light_key = Vec3::new(-0.32, 0.52, 0.79).normalize();
+    let light_fill = Vec3::new(0.60, -0.20, 0.77).normalize();
+    let hf_f = h as f32;
+    let border_px = (w / 64).max(2);
+    let bg_top = parse_hex_rgb(&spec.bg_top, [0.165, 0.170, 0.195]);
+    let bg_bot = parse_hex_rgb(&spec.bg_bottom, [0.050, 0.052, 0.065]);
+    let border_col = spec
+        .border_color
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| parse_hex_rgb(s, [0.035, 0.038, 0.048]));
+    let ink = parse_hex_rgb(&spec.outline_color, [0.035, 0.038, 0.052]);
+    let outline_strength = spec.outline_strength.clamp(0.0, 1.0);
+    let sh_k = spec.shading_strength.clamp(0.0, 1.0);
+
+    for py in 0..h {
+        let vt = py as f32 / hf_f;
+        let row = py * w;
+        for px in 0..w {
+            let idx = row + px;
+            let aid = abuf[idx];
+            let mut col = if aid < 0 {
+                let is_border = border_col.is_some()
+                    && (px < border_px || py < border_px || px >= w - border_px || py >= h - border_px);
+                if let (true, Some(bc)) = (is_border, border_col) {
+                    bc
+                } else {
+                    [
+                        bg_top[0] * (1.0 - vt) + bg_bot[0] * vt,
+                        bg_top[1] * (1.0 - vt) + bg_bot[1] * vt,
+                        bg_top[2] * (1.0 - vt) + bg_bot[2] * vt,
+                    ]
+                }
+            } else {
+                let (c_top, c_bot) = fill_palettes[aid as usize];
+                let base = [
+                    c_top[0] * (1.0 - vt) + c_bot[0] * vt,
+                    c_top[1] * (1.0 - vt) + c_bot[1] * vt,
+                    c_top[2] * (1.0 - vt) + c_bot[2] * vt,
+                ];
+                let n = nbuf[idx];
+                let ndl = n.dot(light_key).max(0.0);
+                let nfill = n.dot(light_fill).max(0.0);
+                let rim = (1.0 - n.z.clamp(0.0, 1.0)).powf(2.4);
+                let flat_shade = 1.0f32;
+                let clay_shade = 0.34 + 0.56 * ndl + 0.16 * nfill + 0.22 * rim;
+                let shade = flat_shade * (1.0 - sh_k) + clay_shade * sh_k;
+                [
+                    (base[0] * shade).clamp(0.0, 1.0),
+                    (base[1] * shade).clamp(0.0, 1.0),
+                    (base[2] * shade).clamp(0.0, 1.0),
+                ]
+            };
+
+            let oc = outline_cov[idx];
+            if oc > 0.0 {
+                let a = (oc * outline_strength).clamp(0.0, 1.0);
+                for c in 0..3 {
+                    col[c] = col[c] * (1.0 - a) + ink[c] * a;
+                }
+            }
+            hi_rgba[idx] = [
+                col[0].clamp(0.0, 1.0),
+                col[1].clamp(0.0, 1.0),
+                col[2].clamp(0.0, 1.0),
+                1.0,
+            ];
         }
     }
 }

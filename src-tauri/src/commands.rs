@@ -4,18 +4,18 @@ use crate::furniture::{autodetect_skyrim_data_dir, BsaArchive, FurnitureMeshCach
 use crate::hkx::{load_skeleton, load_skeleton_bytes, AnimationClip, QsTransform, Skeleton};
 use crate::mesh_render::{
     render_skinned_scene_with_props, render_skinned_scene_with_props_and_world_camera,
-    ActivityBadge, ActivityBadgeOverride, CameraOverride, IntentBadge, IntentBadgeOverride,
-    MeshTheme, WorldCamera,
+    render_skinned_scene_with_style, ActivityBadge, ActivityBadgeOverride, CameraOverride,
+    CustomStyleSpec, IntentBadge, IntentBadgeOverride, MeshTheme, WorldCamera,
 };
 use crate::mo2::{detect_mo2_for_mods_dir, Mo2LibraryInfo, Mo2ModFilter};
 use crate::nif::{
-    compute_bind_world_poses, load_default_character_meshes_with_context, CharacterMeshSet,
+    compute_bind_world_poses, load_default_character_meshes_with_body_overrides, CharacterMeshSet,
 };
 use crate::pose::Sex;
 use crate::project::{
-    app_storage_dir, canonical_override_key, compute_dds_path, compute_icon_ref,
-    effective_show_schlong, export_contact_sheet_png, export_overrides_per_pack,
-    forge_scene_for_themes, load_scene_clips, pose_scene_from_clips,
+    app_storage_dir, canonical_override_key, compute_dds_path, compute_dds_path_for_slug,
+    compute_icon_ref, compute_icon_ref_for_slug, effective_show_schlong, export_contact_sheet_png,
+    export_overrides_per_pack, forge_scene_for_styles, load_scene_clips, pose_scene_from_clips,
     resolve_scene_furniture_mesh, resolve_scene_prop_meshes, scan_library_with_options, AppConfig,
     ExportOverridesResult, FolderNode, OverrideStore, ScannedLibrary, SceneOverride, SceneRecord,
 };
@@ -144,11 +144,13 @@ impl RenderEngine {
             .as_deref()
             .filter(|p| !p.as_os_str().is_empty() && p.is_file());
         let override_meshes = app_storage_dir().join("meshes");
-        let (female, male) = load_default_character_meshes_with_context(
+        let (female, male) = load_default_character_meshes_with_body_overrides(
             &cfg.mods_root,
             resolved_skyrim_data.as_deref(),
             &priority_mod_dirs,
             override_meshes.is_dir().then_some(override_meshes.as_path()),
+            cfg.female_body_nif.as_deref(),
+            cfg.male_body_nif.as_deref(),
             custom_schlong,
             true,
         )?;
@@ -317,6 +319,7 @@ pub struct SceneDto {
     pub has_all_hkx: bool,
     pub current_json_icon: Option<String>,
     pub forged_themes: Vec<MeshTheme>,
+    pub forged_custom_styles: Vec<String>,
     pub anim_object_names: Vec<String>,
     pub furniture: Option<String>,
     pub has_magic_tag: bool,
@@ -367,6 +370,7 @@ pub struct SelectedSceneInfoDto {
     pub duration: f32,
     pub clip_error: Option<String>,
     pub forged_themes: Vec<MeshTheme>,
+    pub forged_custom_styles: Vec<String>,
     pub icon_refs: HashMap<String, String>,
     pub dds_paths: HashMap<String, String>,
 }
@@ -375,6 +379,7 @@ pub struct SelectedSceneInfoDto {
 pub struct ForgeSingleResultDto {
     pub elapsed_ms: u64,
     pub forged_themes: Vec<MeshTheme>,
+    pub forged_custom_styles: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -388,12 +393,62 @@ pub struct BatchProgressDto {
     pub finished_msg: Option<String>,
 }
 
+#[derive(Serialize)]
+pub struct BodyPresetDto {
+    pub mod_name: String,
+    pub nif_path: String,
+    pub enabled: bool,
+    pub is_mo2_winner: bool,
+    pub tags: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct BodyPresetsDto {
+    pub female: Vec<BodyPresetDto>,
+    pub male: Vec<BodyPresetDto>,
+}
+
 fn forged_themes_for_scene(scene: &SceneRecord, pack_root: &std::path::Path, cfg: &AppConfig) -> Vec<MeshTheme> {
     MeshTheme::ALL_ICON_THEMES
         .iter()
         .copied()
         .filter(|&th| compute_dds_path(scene, pack_root, th, cfg).is_file())
         .collect()
+}
+
+fn forged_custom_styles_for_scene(
+    scene: &SceneRecord,
+    pack_root: &std::path::Path,
+    cfg: &AppConfig,
+) -> Vec<String> {
+    cfg.custom_styles
+        .iter()
+        .filter(|st| compute_dds_path_for_slug(scene, pack_root, &st.id, cfg).is_file())
+        .map(|st| st.id.clone())
+        .collect()
+}
+
+fn active_custom_styles(cfg: &AppConfig) -> Vec<CustomStyleSpec> {
+    cfg.custom_styles
+        .iter()
+        .filter(|st| cfg.selected_custom_styles.iter().any(|id| id == &st.id))
+        .cloned()
+        .collect()
+}
+
+fn resolve_style_slug(style_key: &str) -> String {
+    if let Some(id) = style_key.strip_prefix("custom:") {
+        return id.to_string();
+    }
+    match style_key {
+        "Ostim" | "ostim" => MeshTheme::Ostim.slug().to_string(),
+        "Neon" | "neon" => MeshTheme::Neon.slug().to_string(),
+        "SkyrimGold" | "skyrim-gold" => MeshTheme::SkyrimGold.slug().to_string(),
+        "MinimalWhite" | "minimal-white" => MeshTheme::MinimalWhite.slug().to_string(),
+        "Parchment" | "parchment" => MeshTheme::Parchment.slug().to_string(),
+        "Clay" | "clay" => MeshTheme::Clay.slug().to_string(),
+        other => other.to_string(),
+    }
 }
 
 fn build_library_dto(lib: &ScannedLibrary, cfg: &AppConfig) -> LibraryDto {
@@ -443,6 +498,7 @@ fn build_library_dto(lib: &ScannedLibrary, cfg: &AppConfig) -> LibraryDto {
                 has_all_hkx: s.has_all_hkx,
                 current_json_icon: s.current_json_icon.clone(),
                 forged_themes: forged_themes_for_scene(s, pr, cfg),
+                forged_custom_styles: forged_custom_styles_for_scene(s, pr, cfg),
                 anim_object_names: s.anim_object_names(),
                 furniture: s.furniture.clone(),
                 has_magic_tag: s.has_magic_tag,
@@ -800,12 +856,22 @@ pub async fn select_scene(state: State<'_, AppState>, scene_idx: usize) -> Resul
                 .into_owned(),
         );
     }
+    for st in &cfg.custom_styles {
+        icon_refs.insert(st.id.clone(), compute_icon_ref_for_slug(scene, &st.id));
+        dds_paths.insert(
+            st.id.clone(),
+            compute_dds_path_for_slug(scene, pack_root, &st.id, &cfg)
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
 
     Ok(SelectedSceneInfoDto {
         scene_idx,
         duration,
         clip_error,
         forged_themes: forged_themes_for_scene(scene, pack_root, &cfg),
+        forged_custom_styles: forged_custom_styles_for_scene(scene, pack_root, &cfg),
         icon_refs,
         dds_paths,
     })
@@ -1142,13 +1208,290 @@ pub async fn render_theme_preview(
     Ok(Response::new(out))
 }
 
+/// Discover available female (3BA / CBBE / BHUNP / Softbody / BodySlide) and male (HIMBO / SOS / BodySlide)
+/// body NIF presets inside `mods_root`, sorted by MO2 VFS priority when an MO2 instance is detected.
+#[tauri::command]
+pub fn list_body_presets(mods_root: String, mo2_profile: Option<String>) -> BodyPresetsDto {
+    let root = PathBuf::from(&mods_root);
+    if mods_root.trim().is_empty() || !root.is_dir() {
+        return BodyPresetsDto {
+            female: Vec::new(),
+            male: Vec::new(),
+        };
+    }
+
+    let mo2 = detect_mo2_for_mods_dir(&root, mo2_profile.as_deref());
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+
+    if let Some(ref m) = mo2 {
+        m.sort_by_vfs_priority(&mut dirs, true);
+    } else {
+        dirs.sort();
+    }
+
+    let detect_tags = |name: &str| -> Vec<String> {
+        let l = name.to_ascii_lowercase();
+        let mut tags = Vec::new();
+        if l.contains("3ba") || l.contains("3bbb") {
+            tags.push("3BA".to_string());
+        } else if l.contains("bhunp") {
+            tags.push("BHUNP".to_string());
+        } else if l.contains("cbbe") {
+            tags.push("CBBE".to_string());
+        }
+        if l.contains("himbo") {
+            tags.push("HIMBO".to_string());
+        }
+        if l.contains("softbody") {
+            tags.push("Softbody".to_string());
+        }
+        if l.contains("bodyslide") || l.contains("output") || l.contains("refit") {
+            tags.push("BodySlide".to_string());
+        }
+        if l.contains("tng") || l.contains("gentleman") {
+            tags.push("TNG".to_string());
+        } else if l.contains("sos") {
+            tags.push("SOS".to_string());
+        }
+        tags
+    };
+
+    const F_RELS: &[&str] = &[
+        r"meshes\actors\character\character assets\femalebody_1.nif",
+        r"meshes\actors\character\character assets\femalebody_0.nif",
+    ];
+    const M_RELS: &[&str] = &[
+        r"meshes\actors\character\character assets\malebody_1.nif",
+        r"meshes\actors\character\character assets\malebody_0.nif",
+    ];
+
+    let mut female = Vec::new();
+    let mut male = Vec::new();
+    let mut found_f_winner = false;
+    let mut found_m_winner = false;
+
+    for dir in dirs {
+        let mod_name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if mod_name.is_empty() {
+            continue;
+        }
+        let enabled = mo2
+            .as_ref()
+            .map(|m| m.is_mod_enabled(&dir))
+            .unwrap_or(true);
+        let tags = detect_tags(&mod_name);
+
+        if let Some(nif) = F_RELS.iter().map(|r| dir.join(r)).find(|p| p.is_file()) {
+            let is_winner = enabled && !found_f_winner;
+            if is_winner {
+                found_f_winner = true;
+            }
+            female.push(BodyPresetDto {
+                mod_name: mod_name.clone(),
+                nif_path: nif.to_string_lossy().into_owned(),
+                enabled,
+                is_mo2_winner: is_winner,
+                tags: tags.clone(),
+            });
+        }
+        if let Some(nif) = M_RELS.iter().map(|r| dir.join(r)).find(|p| p.is_file()) {
+            let is_winner = enabled && !found_m_winner;
+            if is_winner {
+                found_m_winner = true;
+            }
+            male.push(BodyPresetDto {
+                mod_name,
+                nif_path: nif.to_string_lossy().into_owned(),
+                enabled,
+                is_mo2_winner: is_winner,
+                tags,
+            });
+        }
+    }
+
+    BodyPresetsDto { female, male }
+}
+
+/// Return raw RGBA binary for one user-defined custom style preview (either decoded from forged `.dds`
+/// on disk or rendered live using the supplied `custom_style` spec).
+/// Payload layout: `[width: u32][height: u32][from_disk: u32][RGBA8...]`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn render_custom_style_preview(
+    state: State<'_, AppState>,
+    scene_idx: usize,
+    custom_style: CustomStyleSpec,
+    time_norm: f32,
+    camera: Option<CameraOverride>,
+    actor_sos_bends: Option<BTreeMap<usize, i32>>,
+    show_schlong: Option<bool>,
+    show_anim_objects: Option<bool>,
+    hidden_anim_objects: Option<Vec<String>>,
+    show_furniture: Option<bool>,
+    show_magic_badge: Option<bool>,
+    show_climax_badge: Option<bool>,
+    show_pack_badge: Option<bool>,
+    intent_badge: Option<IntentBadgeOverride>,
+    activity_badge: Option<ActivityBadgeOverride>,
+    secondary_activity_badge: Option<ActivityBadgeOverride>,
+    prefer_disk: bool,
+) -> Result<Response, String> {
+    let cfg = lock_or_recover(&state.cfg).clone();
+    let lib = lock_or_recover(&state.lib).clone();
+    let prop_cache = lock_or_recover(&state.prop_cache).clone();
+    let furn_cache = lock_or_recover(&state.furn_cache).clone();
+    let scene = lib
+        .scenes
+        .get(scene_idx)
+        .ok_or_else(|| "Scene index out of bounds".to_string())?;
+    let pack_root = &lib.packs[scene.pack_index].root_dir;
+
+    if prefer_disk && !custom_style.id.trim().is_empty() {
+        let dds_path = compute_dds_path_for_slug(scene, pack_root, &custom_style.id, &cfg);
+        if dds_path.is_file() {
+            if let Ok((w, h, rgba)) = dds::read_dds_dxt5(&dds_path) {
+                let mut out = Vec::with_capacity(12 + rgba.len());
+                out.extend_from_slice(&w.to_le_bytes());
+                out.extend_from_slice(&h.to_le_bytes());
+                out.extend_from_slice(&1u32.to_le_bytes());
+                out.extend_from_slice(&rgba);
+                return Ok(Response::new(out));
+            }
+        }
+    }
+
+    let eng = lock_or_recover(&state.engine)
+        .clone()
+        .ok_or_else(|| "Skeleton/NIF meshes not loaded".to_string())?;
+
+    let clips = {
+        let mut cache = lock_or_recover(&state.active_clips);
+        if cache.as_ref().map(|c| c.scene_idx) != Some(scene_idx) {
+            let loaded = load_scene_clips(scene).map_err(|e| e.to_string())?;
+            *cache = Some(ActiveClipsCache {
+                scene_idx,
+                clips: loaded,
+            });
+        }
+        cache
+            .as_ref()
+            .map(|c| c.clips.clone())
+            .ok_or_else(|| "Failed to cache animation clips".to_string())?
+    };
+
+    let posed = pose_scene_from_clips(
+        &eng.skeleton,
+        scene,
+        &clips,
+        time_norm,
+        cfg.schlong_scale,
+        None,
+        actor_sos_bends.as_ref(),
+    )
+    .map_err(|e| e.to_string())?;
+
+    let show_props = show_anim_objects.unwrap_or(cfg.include_anim_objects);
+    let hidden_props = hidden_anim_objects.unwrap_or_default();
+    let loaded_props = resolve_scene_prop_meshes(scene, &prop_cache, show_props, &hidden_props);
+    let prop_refs: Vec<(&AnimObjectMesh, usize)> = loaded_props
+        .iter()
+        .map(|(m, aid)| (m.as_ref(), *aid))
+        .collect();
+    let show_furn = show_furniture.unwrap_or(cfg.include_furniture);
+    let loaded_furn = resolve_scene_furniture_mesh(scene, &furn_cache, show_furn);
+    let furn_arg = loaded_furn.as_deref().map(|f| (f, [0.0f32; 4]));
+    let show_magic = show_magic_badge.unwrap_or(cfg.include_magic_badge && scene.has_magic_tag);
+    let clips_have_climax =
+        scene.has_climax_annotation || clips.iter().any(|c| c.has_ostim_climax());
+    let show_climax = show_climax_badge.unwrap_or(cfg.include_climax_badge && clips_have_climax);
+    let eff_intent = match intent_badge {
+        Some(ov_i) => ov_i.into_badge(),
+        None => {
+            if cfg.include_intent_badge {
+                scene.detected_intent
+            } else {
+                None
+            }
+        }
+    };
+    let eff_activity = match activity_badge {
+        Some(ov_a) => ov_a.into_badge(),
+        None => {
+            if cfg.include_activity_badge {
+                scene.detected_activity
+            } else {
+                None
+            }
+        }
+    };
+    let eff_secondary_activity = match secondary_activity_badge {
+        Some(ov_a) => ov_a.into_badge(),
+        None => {
+            if cfg.include_activity_badge {
+                scene.detected_secondary_activity
+            } else {
+                None
+            }
+        }
+    };
+
+    let has_bend_ov = actor_sos_bends.as_ref().map(|m| !m.is_empty()).unwrap_or(false);
+    let eff_schlong = effective_show_schlong(&cfg, scene, show_schlong, has_bend_ov);
+    let show_pack = show_pack_badge.unwrap_or(cfg.include_pack_badge);
+    let pack_badge_arg = if show_pack {
+        scene.pack_badge.as_deref()
+    } else {
+        None
+    };
+    let sz = cfg.icon_size;
+    let (rgba, _, _) = render_skinned_scene_with_style(
+        &posed,
+        &eng.female,
+        &eng.male,
+        &eng.bind_world,
+        &prop_refs,
+        furn_arg,
+        sz,
+        MeshTheme::Ostim,
+        Some(&custom_style),
+        camera,
+        None,
+        false,
+        show_magic,
+        show_climax,
+        eff_intent,
+        eff_activity,
+        eff_secondary_activity,
+        pack_badge_arg,
+        cfg.auto_body_focus,
+        eff_schlong,
+    );
+    let mut out = Vec::with_capacity(12 + rgba.len());
+    out.extend_from_slice(&(sz as u32).to_le_bytes());
+    out.extend_from_slice(&(sz as u32).to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&rgba);
+    Ok(Response::new(out))
+}
+
 /// Read an already-forged `.dds` icon from disk for the Contact Sheet grid.
+/// `theme` may be a built-in theme name (e.g. `"Ostim"`) or `"custom:<style_id>"`.
 /// Payload layout: `[width: u32][height: u32][exists: u32][RGBA8...]` (returns 12 zero bytes if not forged).
 #[tauri::command]
 pub async fn read_forged_dds(
     state: State<'_, AppState>,
     scene_idx: usize,
-    theme: MeshTheme,
+    theme: String,
 ) -> Result<Response, String> {
     let cfg = lock_or_recover(&state.cfg).clone();
     let lib = lock_or_recover(&state.lib).clone();
@@ -1156,7 +1499,8 @@ pub async fn read_forged_dds(
         return Ok(Response::new(vec![0u8; 12]));
     };
     let pack_root = &lib.packs[scene.pack_index].root_dir;
-    let dds_path = compute_dds_path(scene, pack_root, theme, &cfg);
+    let slug = resolve_style_slug(&theme);
+    let dds_path = compute_dds_path_for_slug(scene, pack_root, &slug, &cfg);
     if dds_path.is_file() {
         if let Ok((w, h, rgba)) = dds::read_dds_dxt5(&dds_path) {
             let mut out = Vec::with_capacity(12 + rgba.len());
@@ -1192,8 +1536,9 @@ pub async fn forge_single_scene(
         .clone()
         .ok_or_else(|| "Skeleton/NIF meshes not loaded".to_string())?;
     let cfg = lock_or_recover(&state.cfg).clone();
-    if cfg.selected_themes.is_empty() {
-        return Err("Select at least one theme first.".to_string());
+    let custom_styles = active_custom_styles(&cfg);
+    if cfg.selected_themes.is_empty() && custom_styles.is_empty() {
+        return Err("Select at least one theme or custom style first.".to_string());
     }
     let lib = lock_or_recover(&state.lib).clone();
     let prop_cache = lock_or_recover(&state.prop_cache).clone();
@@ -1239,7 +1584,7 @@ pub async fn forge_single_scene(
 
     tauri::async_runtime::spawn_blocking(move || {
         let t0 = Instant::now();
-        forge_scene_for_themes(
+        forge_scene_for_styles(
             &eng.skeleton,
             &eng.female,
             &eng.male,
@@ -1249,6 +1594,7 @@ pub async fn forge_single_scene(
             &scene,
             &pack_root,
             &cfg.selected_themes,
+            &custom_styles,
             &cfg,
             Some(&ov),
         )
@@ -1257,6 +1603,7 @@ pub async fn forge_single_scene(
         Ok(ForgeSingleResultDto {
             elapsed_ms: t0.elapsed().as_millis() as u64,
             forged_themes: forged_themes_for_scene(&scene, &pack_root, &cfg),
+            forged_custom_styles: forged_custom_styles_for_scene(&scene, &pack_root, &cfg),
         })
     })
     .await
@@ -1277,12 +1624,14 @@ pub fn start_batch_forge(
         .clone()
         .ok_or_else(|| "Skeleton/NIF meshes not loaded (check Settings).".to_string())?;
     let cfg = lock_or_recover(&state.cfg).clone();
-    if cfg.selected_themes.is_empty() {
-        return Err("Select at least one theme first.".to_string());
+    let custom_styles = active_custom_styles(&cfg);
+    if cfg.selected_themes.is_empty() && custom_styles.is_empty() {
+        return Err("Select at least one theme or custom style first.".to_string());
     }
     let lib = lock_or_recover(&state.lib).clone();
     let overrides = lock_or_recover(&state.overrides).clone();
     let themes = cfg.selected_themes.clone();
+    let total_styles = themes.len() + custom_styles.len();
 
     let targets: Vec<usize> = scene_indices
         .into_iter()
@@ -1296,6 +1645,9 @@ pub fn start_batch_forge(
             }
             let pr = &lib.packs[s.pack_index].root_dir;
             themes.iter().any(|&th| !compute_dds_path(s, pr, th, &cfg).is_file())
+                || custom_styles
+                    .iter()
+                    .any(|st| !compute_dds_path_for_slug(s, pr, &st.id, &cfg).is_file())
         })
         .collect();
 
@@ -1327,7 +1679,7 @@ pub fn start_batch_forge(
             let pack_root = &lib.packs[scene.pack_index].root_dir;
             let ov = overrides.get(&scene.stem);
             let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                forge_scene_for_themes(
+                forge_scene_for_styles(
                     &eng.skeleton,
                     &eng.female,
                     &eng.male,
@@ -1337,6 +1689,7 @@ pub fn start_batch_forge(
                     scene,
                     pack_root,
                     &themes,
+                    &custom_styles,
                     &cfg,
                     ov,
                 )
@@ -1353,10 +1706,10 @@ pub fn start_batch_forge(
             format!("Cancelled '{}': forged {}/{} ({} errors).", lbl_c, d, total, e)
         } else {
             format!(
-                "Forged '{}': {} scene(s) × {} theme(s) in {:.2}s ({} errors).",
+                "Forged '{}': {} scene(s) × {} style(s) in {:.2}s ({} errors).",
                 lbl_c,
                 d,
-                themes.len(),
+                total_styles,
                 t0.elapsed().as_secs_f32(),
                 e
             )
@@ -1459,18 +1812,19 @@ pub async fn export_overrides_per_pack_cmd(
 pub async fn export_contact_sheet(
     state: State<'_, AppState>,
     scene_indices: Vec<usize>,
-    theme: MeshTheme,
+    theme: String,
     dest_path: String,
 ) -> Result<usize, String> {
     let cfg = lock_or_recover(&state.cfg).clone();
     let lib = lock_or_recover(&state.lib).clone();
+    let slug = resolve_style_slug(&theme);
     tauri::async_runtime::spawn_blocking(move || {
         let paths: Vec<PathBuf> = scene_indices
             .iter()
             .filter_map(|&si| lib.scenes.get(si))
             .map(|s| {
                 let pr = &lib.packs[s.pack_index].root_dir;
-                compute_dds_path(s, pr, theme, &cfg)
+                compute_dds_path_for_slug(s, pr, &slug, &cfg)
             })
             .collect();
         export_contact_sheet_png(&paths, cfg.icon_size as u32, 8, &PathBuf::from(dest_path))
