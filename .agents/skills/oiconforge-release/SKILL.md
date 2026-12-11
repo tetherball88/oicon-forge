@@ -32,9 +32,9 @@ When a `v*`, `studio-v*`, or `skse-v*` tag is pushed (typically via `tag-push.ba
    - Creates/replaces the GitHub Release for the tag with the generated ZIP(s) attached (`make_latest: false` for `studio-v*` and prereleases).
 2. Runs **`publish-nexus`** on `ubuntu-latest` (`environment: nexusmods`):
    - Renames in-scope archive(s) to strip the leading `v` (`OIconForge_SKSE_X.Y.Z.zip` and/or `OIconForge_Studio_X.Y.Z.zip`).
-   - Uploads only the in-scope file(s):
-     - SKSE (`all` / `skse`): **Main File** (`NEXUSMODS_FILE_ID`, display name `OIconForge - SKSE Plugin`, `primary_mod_manager_download: true`, `update_mod_version: true`).
-     - Studio (`all` / `studio`): **Optional File** (`NEXUSMODS_TOOL_FILE_ID`, display name `OIconForge - Standalone Studio and CLI`, `category: optional`, `update_mod_version: false`).
+   - Uploads only the in-scope file(s) with component-suffixed Nexus version strings (so each file's Nexus changelog popup links to its own version entry without collisions):
+     - SKSE (`all` / `skse`): **Main File** (`NEXUSMODS_FILE_ID`, version `X.Y.Z.SKSE`, display name `OIconForge - SKSE Plugin`, `primary_mod_manager_download: true`, `update_mod_version: true`).
+     - Studio (`all` / `studio`): **Optional File** (`NEXUSMODS_TOOL_FILE_ID`, version `X.Y.Z.Studio`, display name `OIconForge - Standalone Studio and CLI`, `category: optional`, `update_mod_version: false`).
    - Supports manual `workflow_dispatch` with `dry_run: true` to test any tag (`v*`, `studio-v*`, `skse-v*`) without publishing.
 
 The release script in this skill automates version synchronization and pre-release hygiene checks for all three scopes so every in-scope binary, version string, INI default, license guard, and changelog entry is verified before tagging.

@@ -324,12 +324,14 @@ jobs:
           echo "version: ${DRY_VERSION}"
           ls -lh out/*.zip
           if [ "${INCLUDE_SKSE}" = "true" ]; then
+            echo "mod version: ${DRY_VERSION}.SKSE"
             echo "mod display_name: ${DRY_MOD_NAME} (category: main, update_mod_version: true)"
             echo "mod description: ${DRY_MOD_DESC}"
             echo "--- SKSE Mod ZIP contents ---"
             unzip -l "${DRY_MOD_FILE}" | head -n 40
           fi
           if [ "${INCLUDE_STUDIO}" = "true" ]; then
+            echo "tool version: ${DRY_VERSION}.Studio"
             echo "tool display_name: ${DRY_TOOL_NAME} (category: ${DRY_TOOL_CATEGORY}, update_mod_version: false)"
             echo "tool description: ${DRY_TOOL_DESC}"
             echo "--- Standalone Studio ZIP contents ---"
@@ -346,7 +348,7 @@ jobs:
           mod_id: ${{ vars.NEXUSMODS_MOD_ID || secrets.NEXUSMODS_MOD_ID }}
           file_id: ${{ vars.NEXUSMODS_FILE_ID || secrets.NEXUSMODS_FILE_ID }}
           filename: out/OIconForge_SKSE_${{ needs.make-release.outputs.clean_version }}.zip
-          version: ${{ needs.make-release.outputs.clean_version }}
+          version: ${{ needs.make-release.outputs.clean_version }}.SKSE
           display_name: ${{ vars.NEXUSMODS_DISPLAY_NAME || 'OIconForge - SKSE Plugin' }}
           description: "Install this one as usual mod"
           changelog: ${{ needs.make-release.outputs.changelog_text }}
@@ -364,7 +366,7 @@ jobs:
           mod_id: ${{ vars.NEXUSMODS_MOD_ID || secrets.NEXUSMODS_MOD_ID }}
           file_id: ${{ vars.NEXUSMODS_TOOL_FILE_ID || secrets.NEXUSMODS_TOOL_FILE_ID }}
           filename: out/OIconForge_Studio_${{ needs.make-release.outputs.clean_version }}.zip
-          version: ${{ needs.make-release.outputs.clean_version }}
+          version: ${{ needs.make-release.outputs.clean_version }}.Studio
           display_name: ${{ vars.NEXUSMODS_TOOL_DISPLAY_NAME || 'OIconForge - Standalone Studio and CLI' }}
           description: "Don't install it with mod manager. It is optional app if you want to fine tune icons. Mostly for other mod/animation authors."
           changelog: ${{ needs.make-release.outputs.changelog_text }}
