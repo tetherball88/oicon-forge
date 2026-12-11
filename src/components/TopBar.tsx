@@ -72,7 +72,7 @@ export function TopBar({
                 OIconForge
               </span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-400/10 text-amber-300/90 border border-amber-400/20">
-                v1.1.1
+                v1.2.0
               </span>
             </div>
             <div className="text-[10px] text-slate-400 tracking-wide">

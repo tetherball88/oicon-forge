@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.0
+
+### Added
+- **Forced Actor Gender & Custom Color INI Settings (`OIconForge.ini [Actors]`)**: Added `ForceGender` (`auto`, `female`, `male`, `swap`) and per-actor-index `Actor0Gender`..`Actor5Gender` overrides so you can replace a male body with a female body (or swap/force genders) globally or per actor slot. Added `MaleColor`, `FemaleColor`, and per-actor-index `Actor0Color`..`Actor5Color` (`#RRGGBB` hex) overrides across all 6 built-in themes, with automatic cache invalidation whenever `[Actors]` settings change.
+- **Character Body Preset Selector (Desktop Studio)**: Added **Female Body Preset (3BA / CBBE / BHUNP)** and **Male Body Preset (HIMBO / SOS / Custom)** pickers in *Studio Settings* that discover installed MO2 body outputs in VFS priority order, let you browse to any custom `.nif`, and automatically match sibling hands/feet meshes.
+- **Custom Icon Drawing Styles (Desktop Studio)**: Added the **Custom Style Studio** modal to create, live-preview, duplicate, delete, and import/export JSON drawing styles (Solid + Outline, Luminous Neon, or Vector Ink) with full control over actor/prop/furniture/background/border/outline colors, line width, 3D shading, glow intensity, and light/dark badge contrast. Custom styles preview, forge to `.dds`/`.png`, and work in the Contact Sheet grid alongside the 6 built-in themes.
+
+### Fixed
+- **Softbody Mod Crushed Female Body & Face (SKSE Plugin & Studio)**: Fixed `GT - Softbody` (and similar HDT-SMP softbody/physics mods) crushing female breasts and faces in rendered icons. Skipped shaderless invisible HDT-SMP collision proxy shapes (`shader_ref < 0`), hidden `NiAVObject` shapes, `FakeOverlay`, and `Rectum`, and upgraded unknown physics bone fallback resolution so head meshes attach unrecognized facial bones (`MouthL`/`D`/`R`/`U`, etc.) to `NPC Head [Head]`, `Soft_*` chest bones attach to `NPC Spine2 [Spn2]`, and arbitrary custom bones resolve geometrically to their nearest canonical skeleton bone via inverse-bind position.
+- **Scaled Character Disconnected / Cut-Off Limbs (SKSE Plugin & Studio)**: Fixed scenes that change actor scale (`scale != 1.0`) tearing limbs apart at joints by scaling bone-local skinning transforms as well as procedural skull filler and female hair meshes by `actor.scale`.
+- **INI Hex Color Parsing (`OIconForge.ini`)**: Fixed `#` inline comment stripping in the SKSE plugin INI loader so `#RRGGBB` hex color values are preserved instead of truncated.
+
 ## studio-v1.1.1
 
 ### Fixed
