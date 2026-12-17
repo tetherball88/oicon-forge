@@ -351,4 +351,17 @@ export const api = {
     theme: string,
     destPath: string,
   ) => invoke<number>("export_contact_sheet", { sceneIndices, theme, destPath }),
+
+  exportCustomStyleForSkse: (
+    style: CustomStyleSpec,
+    destRoot?: string | null,
+  ) =>
+    invoke<{
+      file_path: string;
+      style_id: string;
+      ini_line: string;
+    }>("export_custom_style_for_skse", {
+      style,
+      destRoot: destRoot ?? null,
+    }),
 };

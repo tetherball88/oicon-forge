@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Check,
   Copy,
   Download,
+  FolderOutput,
   Palette,
   Plus,
   Sparkles,
@@ -156,6 +158,12 @@ export function CustomStyleModal({
   const [previewFrame, setPreviewFrame] = useState<ThemeFramePayload | null>(null);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [skseExport, setSkseExport] = useState<{
+    file_path: string;
+    style_id: string;
+    ini_line: string;
+  } | null>(null);
+  const [copiedIni, setCopiedIni] = useState(false);
   const reqIdRef = useRef(0);
 
   const activeStyle = styles.find((s) => s.id === activeId) ?? null;
@@ -285,6 +293,24 @@ export function CustomStyleModal({
       setStatusMsg("Copied style JSON to clipboard.");
     } catch {
       setStatusMsg("Could not access clipboard.");
+    }
+  };
+
+  const exportForSkse = async (pickCustomFolder: boolean) => {
+    if (!activeStyle) return;
+    try {
+      let destRoot: string | null = null;
+      if (pickCustomFolder) {
+        const picked = await api.pickFolder();
+        if (!picked) return;
+        destRoot = picked;
+      }
+      const res = await api.exportCustomStyleForSkse(activeStyle, destRoot);
+      setSkseExport(res);
+      setCopiedIni(false);
+      setStatusMsg(`Exported SKSE style file: ${res.file_path}`);
+    } catch (e) {
+      setStatusMsg(`SKSE export failed: ${e}`);
     }
   };
 
@@ -568,6 +594,23 @@ export function CustomStyleModal({
                     <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
                       <button
                         type="button"
+                        onClick={() => exportForSkse(false)}
+                        title="Export SKSE/Plugins/OIconForge/styles/<slug>.json into your Output Folder so OIconForge.dll can auto-forge with this style in-game"
+                        className="h-7 px-2.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-[11px] font-medium text-emerald-200 flex items-center gap-1 cursor-pointer"
+                      >
+                        <FolderOutput className="w-3 h-3" />
+                        Export for SKSE
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => exportForSkse(true)}
+                        title="Pick a mod folder (or Skyrim Data/) to export SKSE/Plugins/OIconForge/styles/<slug>.json into"
+                        className="h-7 px-2.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] text-slate-200 flex items-center gap-1 cursor-pointer"
+                      >
+                        To Folder...
+                      </button>
+                      <button
+                        type="button"
                         onClick={duplicateActive}
                         className="h-7 px-2.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] text-slate-200 flex items-center gap-1 cursor-pointer"
                       >
@@ -593,6 +636,43 @@ export function CustomStyleModal({
                     </div>
                   </div>
                 </div>
+
+                {skseExport && (
+                  <div className="rounded-xl bg-emerald-500/[0.08] border border-emerald-400/30 p-3 space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-emerald-200">
+                        Ready for OIconForge SKSE Plugin
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(skseExport.ini_line);
+                            setCopiedIni(true);
+                          } catch {}
+                        }}
+                        className="h-6 px-2 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-[10.5px] text-emerald-100 flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedIni ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        Copy INI Line
+                      </button>
+                    </div>
+                    <div className="font-mono text-[10.5px] text-slate-300 break-all">
+                      Saved: {skseExport.file_path}
+                    </div>
+                    <div className="text-slate-300 leading-relaxed">
+                      Enable your Output Folder as a mod in MO2/Vortex and set{" "}
+                      <code className="px-1.5 py-0.5 rounded bg-black/40 text-amber-200 font-mono">
+                        {skseExport.ini_line}
+                      </code>{" "}
+                      in <code className="text-slate-200 font-mono">OIconForge.ini</code>. The SKSE plugin will automatically forge all packs in-game using this custom style and your active Skyrim bodies.
+                    </div>
+                  </div>
+                )}
 
                 {/* Colors Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1 pt-3 border-t border-white/[0.07]">

@@ -10,6 +10,7 @@ import {
   Package,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Star,
   X,
 } from "lucide-react";
@@ -36,6 +37,7 @@ interface SidebarTreeProps {
   library: LibraryDto;
   overrides: OverrideStore;
   selectedThemes: MeshTheme[];
+  selectedCustomStyles: string[];
   selectedSceneIdx: number | null;
   selectedFolder: SelectedFolderScope | null;
   viewMode: CenterViewMode;
@@ -44,6 +46,9 @@ interface SidebarTreeProps {
   searchQuery: string;
   visibleSceneSet: Set<number>;
   visibleCount: number;
+  forgeableVisibleCount: number;
+  missingVisibleCount: number;
+  engineOk: boolean;
   scanning: boolean;
   onViewModeChange: (mode: CenterViewMode) => void;
   onFirstScenesOnlyChange: (v: boolean) => void;
@@ -54,6 +59,8 @@ interface SidebarTreeProps {
   onSelectScene: (idx: number) => void;
   onSelectFolder: (scope: SelectedFolderScope, openGrid: boolean) => void;
   onForgeFolder: (label: string, sceneIndices: number[]) => void;
+  onForgeAllLibrary: () => void;
+  onForgeAllMissing: () => void;
 }
 
 function collectFolderScenes(node: FolderNodeDto, out: number[]) {
@@ -65,6 +72,7 @@ export function SidebarTree({
   library,
   overrides,
   selectedThemes,
+  selectedCustomStyles,
   selectedSceneIdx,
   selectedFolder,
   viewMode,
@@ -73,6 +81,9 @@ export function SidebarTree({
   searchQuery,
   visibleSceneSet,
   visibleCount,
+  forgeableVisibleCount,
+  missingVisibleCount,
+  engineOk,
   scanning,
   onViewModeChange,
   onFirstScenesOnlyChange,
@@ -83,6 +94,8 @@ export function SidebarTree({
   onSelectScene,
   onSelectFolder,
   onForgeFolder,
+  onForgeAllLibrary,
+  onForgeAllMissing,
 }: SidebarTreeProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const treeScrollRef = useRef<HTMLDivElement | null>(null);
@@ -145,12 +158,15 @@ export function SidebarTree({
     return expanded[id] ?? defaultOpen;
   };
 
+  const totalSelectedStyles = selectedThemes.length + selectedCustomStyles.length;
+
   const getForgeState = (scene: SceneDto): "all" | "partial" | "none" => {
-    if (selectedThemes.length === 0) return "none";
-    const hits = selectedThemes.filter((t) =>
-      scene.forged_themes.includes(t),
-    ).length;
-    if (hits === selectedThemes.length) return "all";
+    if (totalSelectedStyles === 0) return "none";
+    const forgedCustom = scene.forged_custom_styles ?? [];
+    const hits =
+      selectedThemes.filter((t) => scene.forged_themes.includes(t)).length +
+      selectedCustomStyles.filter((cid) => forgedCustom.includes(cid)).length;
+    if (hits === totalSelectedStyles) return "all";
     if (hits > 0) return "partial";
     return "none";
   };
@@ -172,8 +188,11 @@ export function SidebarTree({
         const sc = library.scenes[idx];
         if (
           sc &&
-          selectedThemes.length > 0 &&
-          selectedThemes.every((t) => sc.forged_themes.includes(t))
+          totalSelectedStyles > 0 &&
+          selectedThemes.every((t) => sc.forged_themes.includes(t)) &&
+          selectedCustomStyles.every((cid) =>
+            (sc.forged_custom_styles ?? []).includes(cid),
+          )
         ) {
           forged++;
         }
@@ -183,7 +202,13 @@ export function SidebarTree({
       return res;
     };
     return compute;
-  }, [library, visibleSceneSet, selectedThemes]);
+  }, [
+    library,
+    visibleSceneSet,
+    selectedThemes,
+    selectedCustomStyles,
+    totalSelectedStyles,
+  ]);
 
   const renderSceneRow = (sceneIdx: number, depth: number) => {
     const scene = library.scenes[sceneIdx];
@@ -522,6 +547,32 @@ export function SidebarTree({
             </button>
           ))}
         </div>
+
+        {/* Whole-Library Batch Forge Buttons */}
+        {library.packs.length > 0 && (
+          <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={onForgeAllMissing}
+              disabled={!engineOk || totalSelectedStyles === 0 || missingVisibleCount === 0}
+              title={`Forge all ${missingVisibleCount} missing visible scenes across every loaded pack for the selected styles`}
+              className="h-7 px-2 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/22 border border-emerald-400/30 text-[11px] font-medium text-emerald-200 flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-40"
+            >
+              <Sparkles className="w-3 h-3 shrink-0" />
+              <span className="truncate">Missing ({missingVisibleCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={onForgeAllLibrary}
+              disabled={!engineOk || totalSelectedStyles === 0 || forgeableVisibleCount === 0}
+              title={`Forge all ${forgeableVisibleCount} visible scenes across every loaded pack for the selected styles`}
+              className="h-7 px-2 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-[11px] font-semibold text-amber-200 flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-40"
+            >
+              <Hammer className="w-3 h-3 shrink-0" />
+              <span className="truncate">Forge All ({forgeableVisibleCount})</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Scrollable Folder Hierarchy Tree */}

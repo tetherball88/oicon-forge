@@ -4,8 +4,9 @@ use crate::furniture::{normalize_furniture_type, BsaArchive, FurnitureMeshCache}
 use crate::hkx::{load_animation_bytes, load_skeleton_bytes, AnimationClip, QsTransform, Skeleton};
 use crate::mesh_render::{
     parse_hex_rgb_opt, render_skinned_scene_with_style_and_actor_colors, resolve_pack_logo_icons,
-    ActivityBadge, ActivityBadgeOverride, ActorColorOverrides, CameraOverride, IntentBadge,
-    IntentBadgeOverride, MeshTheme, PackBadgeIcon, PackLogoNavInput, PackLogoSceneInput,
+    ActivityBadge, ActivityBadgeOverride, ActorColorOverrides, CameraOverride, CustomStyleSpec,
+    IntentBadge, IntentBadgeOverride, MeshTheme, PackBadgeIcon, PackLogoNavInput,
+    PackLogoSceneInput,
 };
 use crate::nif::{
     build_character_meshes_from_bytes, compute_bind_world_poses, CharacterMeshBytes,
@@ -176,6 +177,15 @@ impl GenderOverride {
 pub struct RuntimeConfig {
     pub data_dir: PathBuf,
     pub theme: MeshTheme,
+    /// Optional custom style slug when `Theme = <custom-slug>` is set in `OIconForge.ini`.
+    /// When `Some`, icon discovery (`OIconForge/<slug>/...`) and cache folder (`Auto/<slug>/`)
+    /// use this slug instead of the built-in `theme.slug()`.
+    pub custom_style_slug: Option<String>,
+    /// Optional loaded Studio custom style specification from
+    /// `Data/SKSE/Plugins/OIconForge/styles/<slug>.json`.
+    pub custom_style: Option<CustomStyleSpec>,
+    /// FNV-1a hash of the loaded custom style JSON bytes for cache invalidation.
+    pub custom_style_hash: u64,
     pub icon_size: usize,
     pub sample_time: f32,
     pub worker_threads: usize,
@@ -223,6 +233,9 @@ impl Default for RuntimeConfig {
         Self {
             data_dir: PathBuf::from("Data"),
             theme: MeshTheme::Ostim,
+            custom_style_slug: None,
+            custom_style: None,
+            custom_style_hash: 0,
             icon_size: 128,
             sample_time: 0.25,
             worker_threads: 0,
@@ -253,16 +266,172 @@ impl Default for RuntimeConfig {
 }
 
 impl RuntimeConfig {
-    pub fn parse_theme(s: &str) -> MeshTheme {
+    pub fn try_parse_builtin_theme(s: &str) -> Option<MeshTheme> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "neon" => MeshTheme::Neon,
-            "skyrim-gold" | "skyrim_gold" | "gold" | "nordic" => MeshTheme::SkyrimGold,
-            "minimal-white" | "minimal_white" | "minimal" | "white" => MeshTheme::MinimalWhite,
-            "parchment" | "paper" => MeshTheme::Parchment,
-            "clay" | "studio-clay" | "studio_clay" => MeshTheme::Clay,
-            "shaded" => MeshTheme::Shaded,
-            _ => MeshTheme::Ostim,
+            "" | "ostim" | "ostim-classic" | "ostim_classic" | "classic" => Some(MeshTheme::Ostim),
+            "neon" => Some(MeshTheme::Neon),
+            "skyrim-gold" | "skyrim_gold" | "gold" | "nordic" => Some(MeshTheme::SkyrimGold),
+            "minimal-white" | "minimal_white" | "minimal" | "white" => Some(MeshTheme::MinimalWhite),
+            "parchment" | "paper" => Some(MeshTheme::Parchment),
+            "clay" | "studio-clay" | "studio_clay" => Some(MeshTheme::Clay),
+            "shaded" => Some(MeshTheme::Shaded),
+            _ => None,
         }
+    }
+
+    pub fn parse_theme(s: &str) -> MeshTheme {
+        Self::try_parse_builtin_theme(s).unwrap_or(MeshTheme::Ostim)
+    }
+
+    /// Sanitize a custom style slug to match OIconForge Studio's folder naming (`a-z`, `0-9`, `-`, `_`).
+    pub fn sanitize_style_slug(raw: &str) -> String {
+        let mut out = String::with_capacity(raw.len());
+        let mut prev_sep = false;
+        for ch in raw.trim().chars() {
+            let c = ch.to_ascii_lowercase();
+            if c.is_ascii_alphanumeric() {
+                out.push(c);
+                prev_sep = false;
+            } else if matches!(c, '-' | '_' | ' ') {
+                if !out.is_empty() && !prev_sep {
+                    out.push(if c == '_' { '_' } else { '-' });
+                    prev_sep = true;
+                }
+            }
+        }
+        out.trim_matches(|c| c == '-' || c == '_').to_string()
+    }
+
+    /// Load a Studio-exported `CustomStyleSpec` JSON from `Data/SKSE/Plugins/OIconForge/styles/`.
+    /// Matches either `<slug>.json` directly or any `.json` in that folder whose filename stem or
+    /// `id` field matches `requested_slug` (case-insensitive / sanitized).
+    pub fn load_custom_style_from_data_dir(
+        data_dir: &Path,
+        requested_slug: &str,
+    ) -> Option<(CustomStyleSpec, u64, PathBuf)> {
+        let styles_dir = data_dir
+            .join("SKSE")
+            .join("Plugins")
+            .join("OIconForge")
+            .join("styles");
+        if !styles_dir.is_dir() {
+            return None;
+        }
+        let target_slug = Self::sanitize_style_slug(requested_slug);
+        if target_slug.is_empty() {
+            return None;
+        }
+
+        let try_parse_file = |p: &Path| -> Option<(CustomStyleSpec, u64, PathBuf)> {
+            let bytes = fs::read(p).ok()?;
+            let text = String::from_utf8_lossy(&bytes);
+            let clean = text.strip_prefix('\u{feff}').unwrap_or(&text);
+            let spec: CustomStyleSpec = serde_json::from_str(clean).ok()?;
+            let hash = fnv1a_bytes(clean.as_bytes());
+            Some((spec, hash, p.to_path_buf()))
+        };
+
+        let direct = styles_dir.join(format!("{}.json", target_slug));
+        if direct.is_file() {
+            if let Some(hit) = try_parse_file(&direct) {
+                return Some(hit);
+            }
+        }
+
+        let mut files: Vec<PathBuf> = fs::read_dir(&styles_dir)
+            .ok()?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.is_file()
+                    && p.extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.eq_ignore_ascii_case("json"))
+                        == Some(true)
+            })
+            .collect();
+        files.sort();
+
+        for p in files {
+            let stem_matches = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(|s| Self::sanitize_style_slug(s) == target_slug)
+                .unwrap_or(false);
+            if let Some((spec, hash, path)) = try_parse_file(&p) {
+                if stem_matches || Self::sanitize_style_slug(&spec.id) == target_slug {
+                    return Some((spec, hash, path));
+                }
+            }
+        }
+        None
+    }
+
+    /// Apply raw `Theme = ...` setting from `OIconForge.ini`: resolves either a built-in theme
+    /// or a Studio custom style slug (loading `Data/SKSE/Plugins/OIconForge/styles/<slug>.json` if present).
+    pub fn apply_theme_setting(&mut self, raw_theme: &str, log: &Option<LogFn>) {
+        if let Some(builtin) = Self::try_parse_builtin_theme(raw_theme) {
+            self.theme = builtin;
+            self.custom_style_slug = None;
+            self.custom_style = None;
+            self.custom_style_hash = 0;
+            return;
+        }
+        let slug = Self::sanitize_style_slug(raw_theme);
+        if slug.is_empty() || slug == "auto" {
+            self.theme = MeshTheme::Ostim;
+            self.custom_style_slug = None;
+            self.custom_style = None;
+            self.custom_style_hash = 0;
+            return;
+        }
+        self.theme = MeshTheme::Ostim;
+        if let Some((spec, hash, path)) =
+            Self::load_custom_style_from_data_dir(&self.data_dir, &slug)
+        {
+            let resolved_slug = Self::sanitize_style_slug(&spec.id);
+            let final_slug = if resolved_slug.is_empty() || resolved_slug == "auto" {
+                slug
+            } else {
+                resolved_slug
+            };
+            if let Some(ref l) = log {
+                l(
+                    LOG_INFO,
+                    &format!(
+                        "Loaded custom style '{}' (slug='{}', mode={:?}) from {}",
+                        spec.name,
+                        final_slug,
+                        spec.mode,
+                        path.display()
+                    ),
+                );
+            }
+            self.custom_style_slug = Some(final_slug);
+            self.custom_style = Some(spec);
+            self.custom_style_hash = hash;
+        } else {
+            if let Some(ref l) = log {
+                l(
+                    LOG_WARN,
+                    &format!(
+                        "Theme '{}' is not a built-in theme and SKSE/Plugins/OIconForge/styles/{}.json was not found; pre-forged icons under OIconForge/{}/ will still be used, and missing scenes will fall back to 'ostim'.",
+                        raw_theme.trim(),
+                        slug,
+                        slug
+                    ),
+                );
+            }
+            self.custom_style_slug = Some(slug);
+            self.custom_style = None;
+            self.custom_style_hash = 0;
+        }
+    }
+
+    /// Active theme or custom style slug used for cache folders (`Auto/<slug>`) and icon matching.
+    pub fn active_theme_slug(&self) -> &str {
+        self.custom_style_slug
+            .as_deref()
+            .unwrap_or_else(|| self.theme.slug())
     }
 
     /// Resolve the effective rendered body sex for `actor_index`, applying per-actor override first,
@@ -314,7 +483,11 @@ impl RuntimeConfig {
             }
         };
         mix(&mut h, &ENGINE_CACHE_VERSION.to_le_bytes());
-        mix(&mut h, self.theme.slug().as_bytes());
+        mix(&mut h, self.active_theme_slug().as_bytes());
+        if self.custom_style.is_some() || self.custom_style_hash != 0 {
+            mix(&mut h, b"CS");
+            mix(&mut h, &self.custom_style_hash.to_le_bytes());
+        }
         mix(&mut h, &(self.icon_size as u32).to_le_bytes());
         mix(&mut h, &self.sample_time.to_bits().to_le_bytes());
         mix(&mut h, &[self.include_schlong as u8]);
@@ -619,10 +792,34 @@ pub fn extract_oiconforge_theme(norm_key: &str) -> Option<&'static str> {
     strip_oiconforge_theme_prefix(norm_key).map(|(t, _)| t)
 }
 
+/// Like `strip_oiconforge_theme_prefix`, but also recognizes the currently active custom style slug
+/// (`oiconforge/<active_theme>/<rest>` or `oiconforge/themes/<active_theme>/<rest>`).
+pub fn strip_oiconforge_theme_or_custom<'a>(
+    norm_key: &'a str,
+    active_theme: &str,
+) -> Option<(&'a str, &'a str)> {
+    let after = norm_key.strip_prefix("oiconforge/")?;
+    if after.starts_with("auto/") || after == "auto" {
+        return None;
+    }
+    let candidate = after.strip_prefix("themes/").unwrap_or(after);
+    let (seg, rest) = candidate.split_once('/')?;
+    if rest.is_empty() {
+        return None;
+    }
+    if (!active_theme.is_empty() && seg == active_theme)
+        || KNOWN_OICONFORGE_THEMES.contains(&seg)
+    {
+        Some((seg, rest))
+    } else {
+        None
+    }
+}
+
 /// Returns `true` if the path under `OIconForge/` (after stripping optional `<theme>/` or `themes/<theme>/`)
 /// is a static UI asset (hub icon, OStim symbol, or OStim mirror) rather than a scene pose icon.
-fn is_static_ui_oiconforge_subpath(norm_key: &str) -> bool {
-    let rest = if let Some((_, r)) = strip_oiconforge_theme_prefix(norm_key) {
+fn is_static_ui_oiconforge_subpath(norm_key: &str, active_theme: &str) -> bool {
+    let rest = if let Some((_, r)) = strip_oiconforge_theme_or_custom(norm_key, active_theme) {
         r
     } else if let Some(after) = norm_key.strip_prefix("oiconforge/") {
         after
@@ -636,8 +833,8 @@ fn is_static_ui_oiconforge_subpath(norm_key: &str) -> bool {
 }
 
 /// Register a theme-specific icon override for `active_theme` into `map`.
-/// Supports unified `OIconForge/<theme>/...` and `OIconForge/Themes/<theme>/...` layouts,
-/// including shorthand `hubs/*` -> `oiconforge/hubs/*` and `symbols/*` -> `ostim/symbols/*`.
+/// Supports unified `OIconForge/<theme>/...` and `OIconForge/Themes/<theme>/...` layouts
+/// (including custom style slugs), plus shorthand `hubs/*` -> `oiconforge/hubs/*` and `symbols/*` -> `ostim/symbols/*`.
 fn register_themed_override(
     map: &mut HashMap<String, String>,
     norm_key: &str,
@@ -645,7 +842,7 @@ fn register_themed_override(
     active_theme: &str,
     from_loose: bool,
 ) {
-    let Some((theme, rest)) = strip_oiconforge_theme_prefix(norm_key) else {
+    let Some((theme, rest)) = strip_oiconforge_theme_or_custom(norm_key, active_theme) else {
         return;
     };
     if theme != active_theme {
@@ -820,7 +1017,7 @@ impl DataVfs {
                         active_theme,
                         true,
                     );
-                    if !is_static_ui_oiconforge_subpath(&norm_key) {
+                    if !is_static_ui_oiconforge_subpath(&norm_key, active_theme) {
                         shipped_oiconforge_by_stem
                             .entry(stem.to_ascii_lowercase())
                             .or_default()
@@ -970,7 +1167,7 @@ impl DataVfs {
                                         active_theme,
                                         false,
                                     );
-                                    if !is_static_ui_oiconforge_subpath(&norm_key) {
+                                    if !is_static_ui_oiconforge_subpath(&norm_key, active_theme) {
                                         if let Some(stem) = norm_key.rsplit('/').next() {
                                             shipped_oiconforge_by_stem
                                                 .entry(stem.to_string())
@@ -1060,13 +1257,13 @@ impl DataVfs {
         }
         if let Some(hit) = candidates.iter().find(|p| {
             let norm = normalize_icon_key(p);
-            extract_oiconforge_theme(&norm) == Some(theme_slug)
+            strip_oiconforge_theme_or_custom(&norm, theme_slug).map(|(t, _)| t) == Some(theme_slug)
         }) {
             return Some(hit.clone());
         }
         if let Some(hit) = candidates.iter().find(|p| {
             let norm = normalize_icon_key(p);
-            extract_oiconforge_theme(&norm).is_none()
+            strip_oiconforge_theme_or_custom(&norm, theme_slug).is_none()
         }) {
             return Some(hit.clone());
         }
@@ -1948,13 +2145,13 @@ impl SharedState {
         {
             return None;
         }
-        let active_theme = self.cfg.theme.slug();
+        let active_theme = self.cfg.active_theme_slug();
         let map = read_or_recover(&self.themed_icon_overrides);
         if map.is_empty() {
             return None;
         }
         let hit = map.get(&norm).or_else(|| {
-            if let Some((old_theme, rest)) = strip_oiconforge_theme_prefix(&norm) {
+            if let Some((old_theme, rest)) = strip_oiconforge_theme_or_custom(&norm, active_theme) {
                 if old_theme != active_theme {
                     return map
                         .get(rest)
@@ -1977,8 +2174,8 @@ impl SharedState {
         if !self.cfg.skip_shipped_oiconforge_icons {
             return false;
         }
-        let active_theme = self.cfg.theme.slug();
-        if let Some(shipped_theme) = extract_oiconforge_theme(norm) {
+        let active_theme = self.cfg.active_theme_slug();
+        if let Some((shipped_theme, _)) = strip_oiconforge_theme_or_custom(norm, active_theme) {
             if shipped_theme != active_theme {
                 return false;
             }
@@ -1995,7 +2192,7 @@ impl SharedState {
     /// Snapshot and save the disk cache outside the mutex so workers are never blocked on I/O.
     fn flush_cache_snapshot(&self) {
         let snapshot = lock_or_recover(&self.cache).clone();
-        let _ = snapshot.save_atomic(&self.cfg.data_dir, self.cfg.theme.slug());
+        let _ = snapshot.save_atomic(&self.cfg.data_dir, self.cfg.active_theme_slug());
     }
 
     /// Enqueue (in `OnDemand` mode) or move to the front of the queue (in `Prebake` mode)
@@ -2090,7 +2287,7 @@ impl RuntimeEngine {
             }
         }
         let fp = cfg.fingerprint() ^ assets_hash;
-        let disk_cache = DiskCache::load(&cfg.data_dir, cfg.theme.slug(), fp);
+        let disk_cache = DiskCache::load(&cfg.data_dir, cfg.active_theme_slug(), fp);
         let shared = Arc::new(SharedState {
             cfg: cfg.clone(),
             log: log.clone(),
@@ -2136,7 +2333,7 @@ impl RuntimeEngine {
                 male.shapes.len(),
                 cfg.generation_mode.as_str(),
                 cfg.on_demand_wait_ms,
-                cfg.theme.slug(),
+                cfg.active_theme_slug(),
                 cfg.icon_size,
                 cfg.skip_shipped_oiconforge_icons,
             ),
@@ -2517,7 +2714,7 @@ fn run_coordinator(
         return;
     }
 
-    let theme_slug = cfg.theme.slug();
+    let theme_slug = cfg.active_theme_slug();
     let vfs = Arc::new(DataVfs::build(&cfg.data_dir, theme_slug, &shared.log));
     {
         let mut guard = write_or_recover(&shared.bsa_icon_keys);
@@ -2967,7 +3164,7 @@ fn run_coordinator(
     let mut jobs: Vec<ForgeJob> = Vec::new();
     let mut ready_immediate: Vec<(String, String)> = Vec::new();
     let mut shipped_oif_memo: HashMap<String, bool> = HashMap::new();
-    let theme_slug = cfg.theme.slug();
+    let theme_slug = cfg.active_theme_slug();
     let out_base_dir = cfg
         .data_dir
         .join("Interface")
@@ -3038,10 +3235,11 @@ fn run_coordinator(
                     }
                     IconClass::ShippedOIconForge => {
                         let norm = normalize_icon_key(&nav.raw_icon);
-                        let theme_matches_or_agnostic = match extract_oiconforge_theme(&norm) {
-                            Some(t) => t == theme_slug,
-                            None => true,
-                        };
+                        let theme_matches_or_agnostic =
+                            match strip_oiconforge_theme_or_custom(&norm, theme_slug) {
+                                Some((t, _)) => t == theme_slug,
+                                None => true,
+                            };
                         let has_themed_replacement = shared
                             .resolve_themed_static_icon(&nav.raw_icon)
                             .is_some();
@@ -3678,7 +3876,7 @@ fn forge_single_job(
         furn_arg,
         cfg.icon_size,
         cfg.theme,
-        None,
+        cfg.custom_style.as_ref(),
         actor_colors_arg,
         cam_ov,
         None,
@@ -5195,6 +5393,89 @@ mod tests {
         );
 
         eng.shutdown();
+        let _ = fs::remove_dir_all(&tmp_root);
+    }
+
+    #[test]
+    fn custom_style_loads_from_styles_folder_affects_fingerprint_and_wins_shipped_lookup() {
+        let tmp_root = std::env::temp_dir().join(format!(
+            "oiconforge_test_custom_style_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp_root);
+        let styles_dir = tmp_root.join("SKSE/Plugins/OIconForge/styles");
+        fs::create_dir_all(&styles_dir).unwrap();
+
+        let style_json = r##"{
+            "id": "cyber-rose",
+            "name": "Cyber Rose",
+            "mode": "LuminousTubes",
+            "bg_top": "#070911",
+            "bg_bottom": "#151226",
+            "border_color": "#ff4da6",
+            "male_primary": "#58e6ff",
+            "male_secondary": "#1d7bff",
+            "female_primary": "#ff88cc",
+            "female_secondary": "#d9267a",
+            "prop_color": "#ffdd88",
+            "furniture_color": "#6b6680",
+            "outline_color": "#05060a",
+            "outline_width": 1.1,
+            "outline_strength": 0.92,
+            "shading_strength": 0.4,
+            "glow_strength": 1.1,
+            "light_bg": false
+        }"##;
+        let style_path = styles_dir.join("cyber-rose.json");
+        fs::write(&style_path, style_json).unwrap();
+
+        let mut cfg = RuntimeConfig {
+            data_dir: tmp_root.clone(),
+            ..Default::default()
+        };
+        let default_fp = cfg.fingerprint();
+        cfg.apply_theme_setting("cyber-rose", &None);
+        assert_eq!(cfg.active_theme_slug(), "cyber-rose");
+        assert!(cfg.custom_style.is_some());
+        assert_eq!(cfg.custom_style.as_ref().unwrap().name, "Cyber Rose");
+        let fp1 = cfg.fingerprint();
+        assert_ne!(fp1, default_fp);
+
+        // Editing the style JSON changes the fingerprint so Auto/cyber-rose cache invalidates
+        let modified_json = style_json.replace("#ff88cc", "#ffe066");
+        fs::write(&style_path, modified_json).unwrap();
+        cfg.apply_theme_setting("cyber-rose", &None);
+        assert_ne!(cfg.fingerprint(), fp1);
+
+        // Pre-forged Studio icons under OIconForge/cyber-rose/... must beat pack-shipped OIconForge/ostim/...
+        let ostim_icon = tmp_root.join("Interface/OStim/icons/OIconForge/ostim/Anubs/Pack/TestScene.dds");
+        let custom_icon = tmp_root.join("Interface/OStim/icons/OIconForge/cyber-rose/Anubs/Nested/Sub/TestScene.dds");
+        fs::create_dir_all(ostim_icon.parent().unwrap()).unwrap();
+        fs::create_dir_all(custom_icon.parent().unwrap()).unwrap();
+        let dummy_dds = vec![b'D'; 256];
+        fs::write(&ostim_icon, &dummy_dds).unwrap();
+        fs::write(&custom_icon, &dummy_dds).unwrap();
+
+        let vfs = DataVfs::build(&tmp_root, cfg.active_theme_slug(), &None);
+        let hit = vfs.find_shipped_oiconforge_for_scene("testscene", cfg.active_theme_slug());
+        assert_eq!(
+            hit.as_deref(),
+            Some("OStim/icons/OIconForge/cyber-rose/Anubs/Nested/Sub/TestScene.dds")
+        );
+
+        // If custom style JSON is missing, Theme = my-pack still picks OIconForge/my-pack/... over ostim
+        let missing_icon = tmp_root.join("Interface/OStim/icons/OIconForge/my-pack/Pack/TestScene.dds");
+        fs::create_dir_all(missing_icon.parent().unwrap()).unwrap();
+        fs::write(&missing_icon, &dummy_dds).unwrap();
+        cfg.apply_theme_setting("my-pack", &None);
+        assert_eq!(cfg.active_theme_slug(), "my-pack");
+        assert!(cfg.custom_style.is_none());
+        let vfs2 = DataVfs::build(&tmp_root, cfg.active_theme_slug(), &None);
+        assert_eq!(
+            vfs2.find_shipped_oiconforge_for_scene("testscene", cfg.active_theme_slug()).as_deref(),
+            Some("OStim/icons/OIconForge/my-pack/Pack/TestScene.dds")
+        );
+
         let _ = fs::remove_dir_all(&tmp_root);
     }
 }

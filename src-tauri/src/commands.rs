@@ -1834,3 +1834,42 @@ pub async fn export_contact_sheet(
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportCustomStyleResult {
+    pub file_path: String,
+    pub style_id: String,
+    pub ini_line: String,
+}
+
+#[tauri::command]
+pub async fn export_custom_style_for_skse(
+    state: State<'_, AppState>,
+    style: CustomStyleSpec,
+    dest_root: Option<String>,
+) -> Result<ExportCustomStyleResult, String> {
+    let cfg = lock_or_recover(&state.cfg).clone();
+    let root = match dest_root {
+        Some(raw) if !raw.trim().is_empty() => PathBuf::from(raw.trim()),
+        _ => cfg.output_root.clone(),
+    };
+    let clean_id = crate::mesh_render::sanitize_custom_style_id(&style.id);
+    let mut normalized = style;
+    normalized.id = clean_id.clone();
+
+    let styles_dir = root
+        .join("SKSE")
+        .join("Plugins")
+        .join("OIconForge")
+        .join("styles");
+    std::fs::create_dir_all(&styles_dir).map_err(|e| format!("Failed to create {}: {}", styles_dir.display(), e))?;
+    let file_path = styles_dir.join(format!("{}.json", clean_id));
+    let json = serde_json::to_string_pretty(&normalized).map_err(|e| e.to_string())?;
+    std::fs::write(&file_path, json).map_err(|e| format!("Failed to write {}: {}", file_path.display(), e))?;
+
+    Ok(ExportCustomStyleResult {
+        file_path: file_path.to_string_lossy().to_string(),
+        ini_line: format!("Theme = {}", clean_id),
+        style_id: clean_id,
+    })
+}
+

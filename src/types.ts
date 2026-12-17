@@ -35,6 +35,7 @@ export function sanitizeStyleSlug(raw: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   const reserved = new Set([
+    "auto",
     "ostim",
     "neon",
     "skyrim-gold",

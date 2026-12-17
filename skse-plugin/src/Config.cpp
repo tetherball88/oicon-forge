@@ -82,6 +82,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
            "[General]\n"
            "Enabled = true\n"
            "; Themes: ostim | neon | skyrim-gold | minimal-white | parchment | clay\n"
+           ";         or any custom style ID exported from Studio into Data/SKSE/Plugins/OIconForge/styles/<id>.json\n"
            "Theme = ostim\n"
            "; GenerationMode:\n"
            ";   prebake   - Forge all missing icons in the background automatically on Skyrim startup\n"

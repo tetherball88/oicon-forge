@@ -334,22 +334,22 @@ export function App() {
   const visibleScenes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const selThemes = config?.selected_themes ?? [];
+    const selCustom = config?.selected_custom_styles ?? [];
+    const totalSelected = selThemes.length + selCustom.length;
+    const isForgedAllSelected = (s: SceneDto) =>
+      totalSelected > 0 &&
+      selThemes.every((t) => s.forged_themes.includes(t)) &&
+      selCustom.every((cid) => (s.forged_custom_styles ?? []).includes(cid));
     return library.scenes.filter((s) => {
       if (firstScenesOnly && !s.is_first_scene) return false;
       if (statusFilter === "custom" && !getSceneOverride(overrides, s)) return false;
       if (statusFilter === "forged") {
-        if (
-          selThemes.length === 0 ||
-          !selThemes.every((t) => s.forged_themes.includes(t))
-        ) {
+        if (!isForgedAllSelected(s)) {
           return false;
         }
       }
       if (statusFilter === "missing") {
-        if (
-          selThemes.length > 0 &&
-          selThemes.every((t) => s.forged_themes.includes(t))
-        ) {
+        if (totalSelected > 0 && isForgedAllSelected(s)) {
           return false;
         }
       }
@@ -366,6 +366,7 @@ export function App() {
     statusFilter,
     searchQuery,
     config?.selected_themes,
+    config?.selected_custom_styles,
     overrides.scenes,
   ]);
 
@@ -1120,14 +1121,21 @@ export function App() {
 
   const missingVisibleIndices = useMemo(() => {
     const selThemes = config?.selected_themes ?? [];
+    const selCustom = config?.selected_custom_styles ?? [];
     return visibleScenes
       .filter(
         (s) =>
           s.has_all_hkx &&
-          selThemes.some((t) => !s.forged_themes.includes(t)),
+          (selThemes.some((t) => !s.forged_themes.includes(t)) ||
+            selCustom.some((cid) => !(s.forged_custom_styles ?? []).includes(cid))),
       )
       .map((s) => s.index);
-  }, [visibleScenes, config?.selected_themes]);
+  }, [visibleScenes, config?.selected_themes, config?.selected_custom_styles]);
+
+  const forgeableVisibleIndices = useMemo(
+    () => visibleScenes.filter((s) => s.has_all_hkx).map((s) => s.index),
+    [visibleScenes],
+  );
 
   const gridScenes = useMemo(
     () =>
@@ -1312,6 +1320,7 @@ export function App() {
           library={library}
           overrides={overrides}
           selectedThemes={config.selected_themes}
+          selectedCustomStyles={config.selected_custom_styles ?? []}
           selectedSceneIdx={selectedSceneIdx}
           selectedFolder={selectedFolder}
           viewMode={viewMode}
@@ -1320,6 +1329,9 @@ export function App() {
           searchQuery={searchQuery}
           visibleSceneSet={visibleSceneSet}
           visibleCount={visibleScenes.length}
+          forgeableVisibleCount={forgeableVisibleIndices.length}
+          missingVisibleCount={missingVisibleIndices.length}
+          engineOk={engineOk}
           scanning={scanning}
           onViewModeChange={setViewMode}
           onFirstScenesOnlyChange={handleFirstScenesOnlyChange}
@@ -1336,6 +1348,12 @@ export function App() {
             if (openGrid) setViewMode("grid");
           }}
           onForgeFolder={(label, indices) => startBatch(label, indices, false)}
+          onForgeAllLibrary={() =>
+            startBatch("Entire Library", forgeableVisibleIndices, false)
+          }
+          onForgeAllMissing={() =>
+            startBatch("All Missing Scenes", missingVisibleIndices, true)
+          }
         />
 
         {viewMode === "studio" ? (
@@ -1378,7 +1396,10 @@ export function App() {
               isPlaying={isPlaying}
               forging={forging}
               lastForgeMs={lastForgeMs}
-              selectedThemeCount={config.selected_themes.length}
+              selectedThemeCount={
+                config.selected_themes.length +
+                (config.selected_custom_styles ?? []).length
+              }
               canPrev={posInVisible > 0}
               canNext={
                 posInVisible >= 0 && posInVisible < visibleScenes.length - 1
@@ -1386,6 +1407,7 @@ export function App() {
               folderSceneCount={activeFolderIndices.length}
               folderLabel={activeFolderLabel}
               packSceneCount={activePackIndices.length}
+              librarySceneCount={forgeableVisibleIndices.length}
               missingVisibleCount={missingVisibleIndices.length}
               onTimeChange={(t) => {
                 setTimeNorm(t);
@@ -1497,6 +1519,9 @@ export function App() {
               }
               onForgePack={() =>
                 startBatch(activePackName, activePackIndices, false)
+              }
+              onForgeAllLibrary={() =>
+                startBatch("Entire Library", forgeableVisibleIndices, false)
               }
               onForgeAllMissing={() =>
                 startBatch("All Missing Scenes", missingVisibleIndices, true)

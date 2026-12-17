@@ -1,4 +1,4 @@
-use crate::mesh_render::{parse_hex_rgb_opt, ActorColorOverrides};
+use crate::mesh_render::{parse_hex_rgb_opt, ActorColorOverrides, MeshTheme};
 use crate::runtime::{
     GenderOverride, GenerationMode, LogFn, OwnedAssetBundle, RuntimeConfig, RuntimeEngine,
     RuntimeStatsSnapshot, LOG_ERROR,
@@ -181,13 +181,16 @@ pub unsafe extern "C" fn oif_engine_start(
             female: parse_hex_rgb_opt(&female_color_str),
             per_actor: RuntimeConfig::parse_actor_colors_csv(&actor_colors_str),
         };
-        let cfg = RuntimeConfig {
+        let mut cfg = RuntimeConfig {
             data_dir: if data_dir_str.is_empty() {
                 PathBuf::from("Data")
             } else {
                 PathBuf::from(data_dir_str)
             },
-            theme: RuntimeConfig::parse_theme(&theme_str),
+            theme: MeshTheme::Ostim,
+            custom_style_slug: None,
+            custom_style: None,
+            custom_style_hash: 0,
             icon_size: size_clamped,
             sample_time,
             worker_threads: c.worker_threads as usize,
@@ -214,6 +217,7 @@ pub unsafe extern "C" fn oif_engine_start(
             actor_genders: RuntimeConfig::parse_actor_genders_csv(&actor_genders_str),
             actor_colors,
         };
+        cfg.apply_theme_setting(&theme_str, &log_fn);
 
         let mut game_anios = Vec::new();
         if !a.anios.is_null() && a.anio_count > 0 {

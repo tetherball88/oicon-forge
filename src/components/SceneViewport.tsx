@@ -83,6 +83,7 @@ interface SceneViewportProps {
   folderSceneCount: number;
   folderLabel: string;
   packSceneCount: number;
+  librarySceneCount: number;
   missingVisibleCount: number;
   onTimeChange: (t: number) => void;
   onCameraChange: (c: CameraOverride | null) => void;
@@ -109,6 +110,7 @@ interface SceneViewportProps {
   onNextScene: () => void;
   onForgeFolder: () => void;
   onForgePack: () => void;
+  onForgeAllLibrary: () => void;
   onForgeAllMissing: () => void;
   onOpenFolderGrid: () => void;
   onOpenSettings: () => void;
@@ -162,6 +164,7 @@ export function SceneViewport({
   folderSceneCount,
   folderLabel,
   packSceneCount,
+  librarySceneCount,
   missingVisibleCount,
   onTimeChange,
   onCameraChange,
@@ -188,6 +191,7 @@ export function SceneViewport({
   onNextScene,
   onForgeFolder,
   onForgePack,
+  onForgeAllLibrary,
   onForgeAllMissing,
   onOpenFolderGrid,
   onOpenSettings,
@@ -1952,6 +1956,15 @@ export function SceneViewport({
               className="h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.07] text-[11px] font-medium text-slate-200 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
             >
               <span>Pack ({packSceneCount})</span>
+            </button>
+            <button
+              onClick={onForgeAllLibrary}
+              disabled={!engineOk || librarySceneCount === 0}
+              title={`Forge all ${librarySceneCount} visible scenes across every loaded pack`}
+              className="h-7 px-2.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-[11px] font-medium text-amber-200 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+            >
+              <Hammer className="w-3 h-3 text-amber-300" />
+              <span>All Library ({librarySceneCount})</span>
             </button>
             <button
               onClick={onForgeAllMissing}

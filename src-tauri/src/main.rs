@@ -27,6 +27,7 @@ fn main() {
             commands::cancel_batch_forge,
             commands::export_overrides_per_pack_cmd,
             commands::export_contact_sheet,
+            commands::export_custom_style_for_skse,
         ])
         .run(tauri::generate_context!())
         .expect("error while running OIconForge");

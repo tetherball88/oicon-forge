@@ -154,6 +154,7 @@ pub fn sanitize_custom_style_id(raw: &str) -> String {
         out = "custom-style".to_string();
     }
     let reserved = [
+        "auto",
         "ostim",
         "neon",
         "skyrim-gold",

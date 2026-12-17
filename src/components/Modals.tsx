@@ -749,6 +749,13 @@ export function SettingsModal({
               Browse
             </button>
           </div>
+          <div className="rounded-lg bg-sky-500/[0.07] border border-sky-400/20 px-3 py-2 text-[11px] text-slate-300 leading-relaxed">
+            <span className="font-semibold text-sky-200">How to use in-game:</span>{" "}
+            Install this output folder directly as a regular mod in MO2/Vortex (or point it at an empty MO2 mod folder) and keep all nested subfolders intact. Do{" "}
+            <span className="font-semibold text-slate-100">not</span> copy icons into{" "}
+            <code className="font-mono text-sky-200">OIconForge/Auto/</code> — the SKSE plugin automatically finds your icons across every subfolder and never overwrites them when{" "}
+            <code className="font-mono text-slate-200">OIconForge.ini</code> changes.
+          </div>
         </div>
 
         <div className="flex flex-col gap-2 pt-1">
