@@ -20,8 +20,32 @@
   - **AnimObject Props & In-Game Furniture**: Renders Skyrim AnimObject props (loose or BSA-packed) with per-prop visibility checkboxes, plus OStim furniture meshes (chairs, beds, benches, tables, walls) from `Skyrim - Meshes0.bsa` aligned to OStim markers.
   - **Corner Badges**: Automatic detection and per-scene overrides for **OStimNet Intent** (top-left: `romantic`, `lustful`, `platonic`, `transactional`, `dom`, `aggressive`), **Animation Pack Logo** (top-right, auto-detected from each pack's main hub `.dds` logo), **HKX `OStimClimax` + Magic** (bottom-left, cleanly stacked when both apply), and **Explicit Activity** (bottom-right + stacked secondary: `V`, `A`, `DP`, `BJ`, `DT`, `FJ`, `GR`, Cumshot, Vampire Bite). See [docs/INDICATORS_GUIDE.md](docs/INDICATORS_GUIDE.md) for the full visual legend.
 - **Per-Scene & Per-Pack Overrides + Copy/Paste**: Camera, frame time, per-actor `sosBend`, schlong visibility, hidden props, furniture, and badge overrides automatically load from each scanned pack's `SKSE/Plugins/OIconForge/overrides/*.json` (and save directly back into each pack's `SKSE/Plugins/OIconForge/overrides/<Pack>.json` by default). You can also click **Export Overrides** (or run `oiconforge-cli export-overrides`) to export a clean standalone folder or migrate legacy central `oiconforge_overrides.json` entries. Copy & paste settings across scenes with `Ctrl+C` / `Ctrl+V`.
-- **6 Built-In Themes + Custom Drawing Styles**: Preview and export one, several, or all 6 built-in styles — `OStim Classic`, `Neon`, `Skyrim Gold`, `Minimal White`, `Parchment`, and `Studio Clay` — or design your own **Custom Drawing Styles** (Solid + Outline, Luminous Neon, or Vector Ink; custom actor/prop/furniture/background/outline hex colors, line thickness, 3D shading, glow, and JSON import/export) with live or disk `.dds` `1:1 (128px)` / `1.5× (192px)` previews (`Interface/OStim/icons/OIconForge/{style}/{pack}/{rel_dir}/{stem}.dds`).
+- **6 Built-In Themes + Custom Drawing Styles & Whole-Library Batch Forging**: Preview and forge one, several, or all 6 built-in styles — `OStim Classic`, `Neon`, `Skyrim Gold`, `Minimal White`, `Parchment`, and `Studio Clay` — or design your own **Custom Drawing Styles** (Solid + Outline, Luminous Neon, or Vector Ink; custom actor/prop/furniture/background/outline hex colors, line thickness, 3D shading, glow, JSON import/export, and 1-click **Export for SKSE**) with live or disk `.dds` `1:1 (128px)` / `1.5× (192px)` previews (`Interface/OStim/icons/OIconForge/{style}/{pack}/{rel_dir}/{stem}.dds`). Use **Forge All** or **Missing** in the sidebar to forge the entire loaded library in one click.
 - **Contact Sheet Grid & PNG Export**: Review forged `.dds` icons across any folder in a lazy-loaded `128×128` grid, click any tile to edit in Studio, or export a stitched PNG contact sheet.
+
+## Using Custom Styles, Custom Scenes & Studio Icons In-Game
+
+There are two easy ways to use a **Custom Style** from Desktop Studio inside Skyrim — and neither requires copying files into `OIconForge/Auto/` or editing scene JSONs:
+
+### Method 1 (Recommended): Export Your Custom Style Directly to the SKSE Plugin
+Best when you want every current **and future** animation pack to automatically use your custom style in-game with zero manual forging:
+1. Open **Custom** in the Studio top bar, design your style, and save it.
+2. Click **Export for SKSE** (writes `SKSE/Plugins/OIconForge/styles/<style-id>.json` into your Output Folder, or click **To Folder...** to pick a mod folder / `Data/`).
+3. Enable that folder as a regular mod in MO2 or Vortex (or drop the `.json` into `Data/SKSE/Plugins/OIconForge/styles/`).
+4. Open `SKSE/Plugins/OIconForge.ini` and set `Theme = <style-id>` (click **Copy INI Line** in Studio).
+5. Launch Skyrim — `OIconForge.dll` automatically forges all packs in-game using your custom style and your active Skyrim bodies. *(To override the body meshes used by the SKSE plugin with specific `.nif` files, drop them into `Data/SKSE/Plugins/OIconForge/meshes/`.)*
+
+### Method 2: Install Studio's Pre-Forged Output Folder as a Regular Mod
+Best when you already built specific body presets or forged icons directly in Studio:
+1. In Studio Settings, set **Standalone Output Folder** to `forged_icons` (or directly to an empty MO2 mod folder like `MO2/mods/My Custom OIconForge Icons`).
+2. Select your style(s) in the top bar and click **Forge All** (or **Missing**) in the sidebar to forge your entire loaded library in one click.
+3. Install/enable that output folder directly as a normal mod in MO2 or Vortex — **keep all nested subfolders intact** (`Interface/OStim/icons/OIconForge/<style-id>/...`).
+4. In `OIconForge.ini`, keep `SkipShippedOIconForgeIcons = true` (default) and set `Theme = <style-id>`.
+5. **Never copy or flatten icons into `Interface/OStim/icons/OIconForge/Auto/`** — `Auto/` is the SKSE plugin's temporary auto-cache and gets regenerated whenever `OIconForge.ini` changes. Icons placed outside `Auto/` are found recursively across all subfolders by `OIconForge.dll` and are never overwritten.
+
+### Applying Custom Scene Tweaks (Camera, Timing, Props, Badges)
+- Any scene adjustments you make in Studio automatically save to `SKSE/Plugins/OIconForge/overrides/<Pack>.json` (or click **Export Overrides** in the top bar to export a standalone mod folder).
+- Enable those override JSONs in MO2/Vortex and `OIconForge.dll` applies your exact camera angle, animation frame, `sosBend`, furniture/prop visibility, and badges automatically across every built-in theme and custom style.
 
 ## Building from Source
 

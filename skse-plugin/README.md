@@ -39,6 +39,11 @@ Animation pack authors can ship hand-tuned camera angles, zoom, pan, sample time
 - Use the **Overrides** button in OIconForge Desktop or `oiconforge-cli export-overrides --pack-dir ... --in-place` to split and export per-pack override JSONs automatically.
 - Cache invalidation is **per scene** (`(json_sig, hkx_sig, override_sig)`): updating 5 scenes in an override JSON only regenerates those 5 icons.
 
+### Using Studio Custom Styles & Pre-Forged Icons
+
+- **Live Auto-Forging with a Studio Custom Style:** In OIconForge Studio, open **Custom**, click **Export for SKSE** to save `SKSE/Plugins/OIconForge/styles/<style-id>.json` (enable your Output Folder as a mod in MO2/Vortex), and set `Theme = <style-id>` in `OIconForge.ini`. `OIconForge.dll` automatically renders every pack in-game with your custom style into `OIconForge/Auto/<style-id>/` and invalidates its cache automatically if you edit the style JSON.
+- **Using Pre-Forged Studio `.dds` Icons:** Install Studio's output folder (`forged_icons`) directly as a normal mod in MO2/Vortex with its nested `Interface/OStim/icons/OIconForge/<style-id>/...` subfolders untouched, keep `SkipShippedOIconForgeIcons = true`, and set `Theme = <style-id>`. **Do not copy or flatten icons into `OIconForge/Auto/`** — `OIconForge.dll` discovers pre-forged icons recursively across all subfolders outside `Auto/` and never overwrites them when `OIconForge.ini` changes.
+
 ### Multi-Theme Hubs & Symbols Layout
 
 To make changing `Theme = ...` in `OIconForge.ini` restyle the entire UI automatically (including OStim Prism's Options menu):
@@ -50,7 +55,7 @@ To make changing `Theme = ...` in `OIconForge.ini` restyle the entire UI automat
 
 ## Generation Modes & Key Settings (`OIconForge.ini`)
 
-- **`Theme`** *(default `ostim`)*: `ostim`, `neon`, `skyrim-gold`, `minimal-white`, `parchment`, or `clay`.
+- **`Theme`** *(default `ostim`)*: `ostim`, `neon`, `skyrim-gold`, `minimal-white`, `parchment`, `clay`, or any Studio custom style ID exported to `Data/SKSE/Plugins/OIconForge/styles/<id>.json` (or matching pre-forged icons under `Data/Interface/OStim/icons/OIconForge/<id>/`).
 - **`GenerationMode = prebake`** *(default)*: Forges all missing eligible icons automatically in the background on Skyrim startup while you load your save and play, priority-boosting any visible scene if you open OStim early.
 - **`GenerationMode = on-demand`**: Keeps worker threads asleep at 0% CPU on startup and forges icons **only** when an OStim menu actually displays them (persisting them to disk cache forever after).
 - **`OnDemandWaitMs`** *(default `-1` = auto: `0` ms in `prebake`, `500` ms in `on-demand`)*: In `on-demand` mode, waits briefly while all visible tiles on the opened hub/menu forge in parallel across worker threads so icons appear on the very first open. Set `0` for strictly non-blocking async.

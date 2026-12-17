@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.3.0
+
+### Added
+- **Native Custom Drawing Styles in the SKSE Plugin (`OIconForge.dll`)**: You can now use custom icon drawing styles created in Desktop Studio directly inside Skyrim without pre-forging everything by hand. Set `Theme = <style-id>` in `OIconForge.ini` and `OIconForge.dll` will load `Data/SKSE/Plugins/OIconForge/styles/<style-id>.json`, automatically forge every current and future animation pack into `OIconForge/Auto/<style-id>/`, and invalidate its cache automatically whenever the style JSON changes.
+- **One-Click "Export for SKSE" in Studio**: Added **Export for SKSE** (and **To Folder...**) buttons inside the Custom Style editor to write `SKSE/Plugins/OIconForge/styles/<style-id>.json` with a one-click **Copy INI Line** (`Theme = <style-id>`) prompt.
+- **Whole-Library "Forge All" & "Missing" Controls in Studio**: Added **Missing (N)** and **Forge All (N)** buttons right in the sidebar header (plus **All Library (N)** in the bottom Batch Forge strip) so you can forge your entire loaded animation library in one click instead of hovering pack-by-pack.
+- **In-Game Workflow Guide**: Added a clear "How to use in-game" callout in Studio Settings and step-by-step guides in `README.md`, `skse-plugin/README.md`, and the Nexus description explaining how to export custom styles to SKSE or install Studio's output folder directly as a normal MO2/Vortex mod without touching `OIconForge/Auto/`.
+
+### Fixed
+- **Custom Style Forged Tracking & Filters (Desktop Studio)**: Fixed `All Missing`, the `Missing` / `Forged` status filters, the single-scene Forge style counter, and the sidebar forged dots/counts ignoring selected Custom Styles when no built-in themes were selected.
+- **Pre-Forged Custom Style Precedence (SKSE Plugin)**: Setting `Theme = <style-id>` in `OIconForge.ini` now prioritizes pre-forged Studio icons under `Interface/OStim/icons/OIconForge/<style-id>/...` over pack-shipped `OIconForge/ostim/...` icons.
+- **Exact In-Game SOS / TNG `sosBend` Bone Positioning (SKSE Plugin & Studio)**: Replaced synthetic genital bone weights in `pose.rs` with exact in-game `TngOffsetMale` / `TngErect` / `TngFlaccid` / `TngBendUp` / `TngBendDown` auxbone forward kinematics so male genital angle, length, and scaling match Skyrim in-game poses accurately.
+- **Custom Style Slug Safety**: Reserved `"auto"` in custom style slug sanitization so a custom style can never collide with `OIconForge/Auto/`.
+
 ## v1.2.0
 
 ### Added

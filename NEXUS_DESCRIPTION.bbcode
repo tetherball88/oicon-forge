@@ -82,7 +82,7 @@ A standalone Windows desktop app ([font=Courier New]oiconforge.exe[/font]) and c
 OIconForge works great out of the box with zero editing. If you want to customize how it looks or runs, open [font=Courier New]SKSE\Plugins\OIconForge.ini[/font] in Notepad:
 
 [list]
-[*][b]Change Visual Style:[/b] Set [font=Courier New]Theme = ostim[/font] to [font=Courier New]neon[/font], [font=Courier New]skyrim-gold[/font], [font=Courier New]minimal-white[/font], [font=Courier New]parchment[/font], or [font=Courier New]clay[/font]. Switching themes keeps each theme's cache separate, so you can swap back anytime without regenerating![/*]
+[*][b]Change Visual Style:[/b] Set [font=Courier New]Theme = ostim[/font] to [font=Courier New]neon[/font], [font=Courier New]skyrim-gold[/font], [font=Courier New]minimal-white[/font], [font=Courier New]parchment[/font], [font=Courier New]clay[/font], or your own custom style ID exported from Studio ([font=Courier New]SKSE\Plugins\OIconForge\styles\<id>.json[/font]). Switching themes keeps each theme's cache separate, so you can swap back anytime without regenerating![/*]
 [*][b]Choose Startup vs. On-Demand Generation:[/b]
   [list]
   [*][font=Courier New]GenerationMode = prebake[/font] [i](Default)[/i] — Quietly generates missing icons in the background on startup so every menu feels instant.[/*]
@@ -97,7 +97,7 @@ OIconForge works great out of the box with zero editing. If you want to customiz
 [font=Courier New][General][/font]
 [list]
 [*][font=Courier New]Enabled = true[/font] — Master on/off switch.[/*]
-[*][font=Courier New]Theme = ostim[/font] — Active icon style ([font=Courier New]ostim[/font], [font=Courier New]neon[/font], [font=Courier New]skyrim-gold[/font], [font=Courier New]minimal-white[/font], [font=Courier New]parchment[/font], [font=Courier New]clay[/font]).[/*]
+[*][font=Courier New]Theme = ostim[/font] — Active icon style ([font=Courier New]ostim[/font], [font=Courier New]neon[/font], [font=Courier New]skyrim-gold[/font], [font=Courier New]minimal-white[/font], [font=Courier New]parchment[/font], [font=Courier New]clay[/font], or any custom style ID exported from Studio into [font=Courier New]SKSE\Plugins\OIconForge\styles\<id>.json[/font]).[/*]
 [*][font=Courier New]IconSize = 128[/font] — Output icon resolution (64–256, multiple of 4; OStim standard is 128).[/*]
 [*][font=Courier New]GenerationMode = prebake[/font] — [font=Courier New]prebake[/font] (background on launch) or [font=Courier New]on-demand[/font] (only when a menu opens).[/*]
 [*][font=Courier New]OnDemandWaitMs = -1[/font] — Max milliseconds a menu waits for visible icons to finish forging ([font=Courier New]-1[/font] = auto: 0 ms in prebake, 500 ms in on-demand; [font=Courier New]0[/font] = never wait).[/*]
@@ -172,6 +172,28 @@ Download the optional [b]OIconForge - Standalone Studio & CLI[/b] ZIP, extract i
 [*][b]Speed Up Multi-Stage Editing:[/b] Press [b]Ctrl+C[/b] on a scene you just dialed in, then select the next stage and press [b]Ctrl+V[/b] to copy your camera angle, frame time, [font=Courier New]sosBend[/font], hidden props, and badge settings instantly! Switch to the [b]Contact Sheet Grid[/b] anytime to inspect an entire folder of icons at once and click any tile to tweak it.[/*]
 [/list]
 
+[size=4][b][color=#ffd93d]Using Your Own Custom Style or Studio Icons In-Game[/color][/b][/size]
+
+Want to use a custom color/drawing style you designed in Studio across all your animation packs in Skyrim? You have two easy options — [b]neither requires flattening folders or touching [font=Courier New]Auto\ostim[/font][/b]:
+
+[b]Option 1 (Easiest — Recommended): Export Your Custom Style Directly to the SKSE Plugin[/b]
+[list=1]
+[*]In Studio, click [b]Custom[/b] in the top bar, create your style, and save it.[/*]
+[*]Click [b][color=#ffd93d]Export for SKSE[/color][/b] (this saves one tiny file: [font=Courier New]SKSE\Plugins\OIconForge\styles\<your-style>.json[/font] into your Output Folder, or click [b]To Folder...[/b] to pick a mod folder).[/*]
+[*]Enable that folder as a regular mod in MO2 or Vortex.[/*]
+[*]Open [font=Courier New]OIconForge.ini[/font] and set [font=Courier New]Theme = <your-style>[/font] (you can click [b]Copy INI Line[/b] right inside Studio).[/*]
+[*]Launch Skyrim! [font=Courier New]OIconForge.dll[/font] will automatically generate icons for every current and future animation pack using your custom style and your active Skyrim bodies. [i](Want specific custom body meshes for the icons? Drop your [font=Courier New]femalebody_1.nif[/font] / [font=Courier New]malebody_1.nif[/font] into [font=Courier New]Data\SKSE\Plugins\OIconForge\meshes\[/font].)[/i][/*]
+[/list]
+
+[b]Option 2: Pre-Forge Icons in Studio and Install Them as a Mod[/b]
+[list=1]
+[*]In Studio Settings, set [b]Standalone Output Folder[/b] to [font=Courier New]forged_icons[/font] (or point it directly at an empty MO2 mod folder like [font=Courier New]My Custom OIconForge Icons[/font]).[/*]
+[*]Select your style(s) in the top bar and click [b][color=#ffd93d]Forge All[/color][/b] (or [b]Missing[/b]) in the left sidebar to forge your entire loaded library in one click.[/*]
+[*]Install and enable that output folder directly as a normal mod in MO2 or Vortex — [b]leave all nested subfolders intact[/b].[/*]
+[*]Keep [font=Courier New]SkipShippedOIconForgeIcons = true[/font] in [font=Courier New]OIconForge.ini[/font] (on by default) and set [font=Courier New]Theme = <your-style>[/font].[/*]
+[*][b]Do NOT copy icons into [font=Courier New]OIconForge\Auto\[/font]:[/b] That folder is only the plugin's temporary auto-cache (editing [font=Courier New]OIconForge.ini[/font] rebuilds it). Keeping your Studio icons in their own mod folder lets [font=Courier New]OIconForge.dll[/font] find them automatically across every subfolder and guarantees they will [b]never[/b] be overwritten.[/*]
+[/list]
+
 [size=4][b][color=#ffd93d]Shipping Your Custom Angles With Your Animation Pack (1 File, Under 400 KB!)[/color][/b][/size]
 
 Instead of bundling hundreds of megabytes of pre-baked [font=Courier New].dds[/font] textures or editing any scene JSON files, you ship [b]only your hand-tuned camera, timing, prop, and badge adjustments[/b] in a single lightweight file inside your mod:
@@ -220,6 +242,8 @@ Instead of bundling hundreds of megabytes of pre-baked [font=Courier New].dds[/f
 No! Icon generation runs strictly on low-priority background CPU threads — it never touches your GPU or Skyrim's render thread. Once your installed packs finish caching on the first launch, OIconForge sits completely idle at 0% CPU.[/*]
 [*][b]Why do generated files appear in my MO2 Overwrite folder?[/b]
 That is completely normal and expected! OIconForge writes its cached icons to [font=Courier New]Interface\OStim\icons\OIconForge\Auto\<theme>\[/font] and its cache manifest to [font=Courier New]SKSE\Plugins\OIconForge\cache_<theme>.json[/font]. You can leave them in Overwrite or drag them into a dedicated "OIconForge Cache" mod in MO2 whenever you like.[/*]
+[*][b]How do I use my custom Studio style or pre-forged icons in Skyrim?[/b]
+Either click [b]Export for SKSE[/b] inside Studio's Custom Style editor and set [font=Courier New]Theme = <your-style>[/font] in [font=Courier New]OIconForge.ini[/font] (so the SKSE plugin auto-forges every pack in-game with your style), OR install Studio's [font=Courier New]forged_icons[/font] output folder directly as a regular mod in MO2/Vortex with all subfolders intact. Never copy icons into [font=Courier New]OIconForge\Auto\[/font] — that folder is temporary cache.[/*]
 [*][b]How do I switch icon styles later?[/b]
 Just change [font=Courier New]Theme = ...[/font] in [font=Courier New]SKSE\Plugins\OIconForge.ini[/font] and launch Skyrim. Your old theme's cache is preserved automatically so switching back is instant.[/*]
 [*][b]Where do I find the log file if I need help?[/b]
