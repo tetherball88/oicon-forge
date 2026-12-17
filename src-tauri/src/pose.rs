@@ -213,9 +213,167 @@ pub fn evaluate_actor_pose(
     })
 }
 
+/// Exact in-game SOS / The New Gentleman (TNG) auxbones hierarchy (`TngSkeleton.hkx`):
+/// parent index per bone (`-1` = attached to `NPC Pelvis [Pelv]`).
+const SOS_BONE_NAMES: [&str; 8] = [
+    "NPC GenitalsBase [GenBase]",
+    "NPC GenitalsScrotum [GenScrot]",
+    "NPC Genitals01 [Gen01]",
+    "NPC Genitals02 [Gen02]",
+    "NPC Genitals03 [Gen03]",
+    "NPC Genitals04 [Gen04]",
+    "NPC Genitals05 [Gen05]",
+    "NPC Genitals06 [Gen06]",
+];
+const SOS_BONE_PARENTS: [i32; 8] = [-1, 0, 0, 2, 3, 4, 5, 6];
+
+/// Combined `TngOffsetMale.hkx` + `TngErect.hkx` local transforms (`sosBend = 0`, erect).
+/// Extracted directly from Skyrim SE `meshes/auxbones/TNG/` (identical to `meshes/auxbones/SOS/`).
+const SOS_ERECT_LOCAL: [([f32; 3], [f32; 4]); 8] = [
+    ([0.000000, 4.746026, -3.397522], [0.000000, -0.940457, 0.339909, 0.001727]),
+    ([-0.019400, 3.032864, 3.255975], [0.464266, -0.061142, -0.029707, 0.883084]),
+    ([0.001109, 2.815716, -0.809576], [-0.340558, -0.000111, 0.001686, 0.940222]),
+    ([-0.005005, 1.705794, 0.000000], [-0.001036, -0.000001, 0.002763, 0.999996]),
+    ([0.000000, 1.305695, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.000000, 1.102321, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.000000, 1.068660, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.000000, 2.554799, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+];
+
+/// Combined `TngOffsetMale.hkx` + `TngFlaccid.hkx` local transforms (`sosBend = -10` / `SOSFlaccid`).
+const SOS_FLACCID_LOCAL: [([f32; 3], [f32; 4]); 8] = [
+    ([0.000000, 4.746026, -3.397522], [0.000000, -0.940457, 0.339909, 0.001727]),
+    ([-0.019400, 3.032864, 3.255975], [0.464266, -0.061142, -0.029707, 0.883084]),
+    ([0.000699, 3.014305, -1.509921], [0.089987, 0.000478, 0.002060, 0.995941]),
+    ([-0.002527, 0.903602, -0.857860], [0.131265, 0.000181, 0.002752, 0.991343]),
+    ([0.000000, 1.705694, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.000000, 0.502321, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.000000, 0.668660, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.000000, 0.954799, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+];
+
+/// Additive `TngBendUp.hkx` end-frame (`t=1.0`, `SOSBend9`, total +65.3 deg upward).
+/// Applied by `TngMaleBehavior.hkx` with linear blend weight `w = sosBend / 9.0` for `1..=9`.
+const SOS_BEND_UP_ADD: [([f32; 3], [f32; 4]); 8] = [
+    ([0.000000, 0.000000, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.000000, 0.000000, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.003870, 0.000000, 0.003249], [-0.365471, 0.000000, 0.001036, 0.930822]),
+    ([0.000000, 0.000000, 0.000000], [-0.079105, 0.000000, 0.006563, 0.996845]),
+    ([0.000000, 0.000000, 0.000000], [-0.077723, 0.000000, 0.005182, 0.996962]),
+    ([0.000000, 0.000000, 0.000000], [-0.038689, 0.000000, 0.002418, 0.999248]),
+    ([0.000000, 0.000000, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.000000, 0.000000, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+];
+
+/// Additive `TngBendDown.hkx` end-frame (`t=1.0`, `SOSBend-9`, total -63.1 deg downward).
+/// Applied by `TngMaleBehavior.hkx` with linear blend weight `w = |sosBend| / 9.0` for `-9..=-1`.
+const SOS_BEND_DOWN_ADD: [([f32; 3], [f32; 4]); 8] = [
+    ([0.000000, 0.000000, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.000000, 0.000000, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.003725, 0.177916, -0.624260], [0.442848, 0.000000, 0.000691, 0.896596]),
+    ([0.000000, 0.000000, 0.000000], [0.027289, 0.000000, 0.000000, 0.999628]),
+    ([0.000000, 0.000000, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+    ([0.000000, 0.000000, 0.000000], [0.030744, 0.000000, 0.000000, 0.999527]),
+    ([0.000000, 0.000000, 0.000000], [0.034198, 0.000000, 0.000000, 0.999415]),
+    ([0.000000, 0.000000, 0.000000], [0.000000, 0.000000, 0.000000, 1.000000]),
+];
+
+fn slerp_from_identity(q: Quat, t: f32) -> Quat {
+    let mut b = q.normalize();
+    if b.w < 0.0 {
+        b = Quat::new(-b.x, -b.y, -b.z, -b.w);
+    }
+    let dot = b.w.clamp(-1.0, 1.0);
+    if dot > 0.9995 {
+        return Quat::new(b.x * t, b.y * t, b.z * t, 1.0 + (b.w - 1.0) * t).normalize();
+    }
+    let theta = dot.acos();
+    let sin_t = theta.sin();
+    let s0 = ((1.0 - t) * theta).sin() / sin_t;
+    let s1 = (t * theta).sin() / sin_t;
+    Quat::new(s1 * b.x, s1 * b.y, s1 * b.z, s0 + s1 * b.w).normalize()
+}
+
+/// Evaluate exact in-game SOS / TNG genital bone FK (`GenBase`, `GenScrot`, `Gen01..06`)
+/// in world space from `NPC Pelvis [Pelv]`.
+///
+/// Matches Skyrim's `TngMaleBehavior.hkx` / `SOSMale.hkx` auxbones graph:
+/// - `sos_bend <= -10`: `SOSFlaccid` (`TngOffsetMale + TngFlaccid`)
+/// - `sos_bend in -9..=9`: `TngOffsetMale + TngErect` plus additive `TngBendUp` / `TngBendDown`
+///   with weight `|sos_bend| / 9.0`.
+/// - `schlong_scale` scales cleanly outward from `Gen01` (keeping `GenBase` welded to the pelvis).
+fn eval_sos_genital_fk(
+    pelv_pos: Vec3,
+    pelv_rot: Quat,
+    actor_scale: f32,
+    sos_bend: i32,
+    schlong_scale: f32,
+) -> [(Vec3, Quat, f32); 8] {
+    let s_scale = if schlong_scale > 0.05 { schlong_scale } else { 1.0 };
+    let scrot_scale = 1.0 + (s_scale - 1.0) * 0.5;
+    let is_flaccid = sos_bend <= -10;
+    let clamped = sos_bend.clamp(-9, 9);
+    let bend_w = (clamped.abs() as f32) / 9.0;
+    let bend_add = if is_flaccid || clamped == 0 {
+        None
+    } else if clamped > 0 {
+        Some(&SOS_BEND_UP_ADD)
+    } else {
+        Some(&SOS_BEND_DOWN_ADD)
+    };
+    let base_table = if is_flaccid { &SOS_FLACCID_LOCAL } else { &SOS_ERECT_LOCAL };
+
+    let mut local_world = [QsTransform::IDENTITY; 8];
+    let mut out = [(Vec3::ZERO, Quat::IDENTITY, 1.0f32); 8];
+
+    for i in 0..8 {
+        let (bt, br) = base_table[i];
+        let mut t = Vec3::new(bt[0], bt[1], bt[2]);
+        let mut r = Quat::new(br[0], br[1], br[2], br[3]).normalize();
+
+        if let Some(add) = bend_add {
+            let (at, ar) = add[i];
+            t = t.add(Vec3::new(at[0], at[1], at[2]).scale(bend_w));
+            let aq = Quat::new(ar[0], ar[1], ar[2], ar[3]);
+            r = r.mul(slerp_from_identity(aq, bend_w)).normalize();
+        }
+
+        // Scale shaft lengths cleanly from Gen01 outward (i >= 3 are children of Gen01..Gen05),
+        // keeping GenBase welded to pelvis and Gen01 anchored at its exact pelvic attachment.
+        if i == 1 {
+            t = t.scale(scrot_scale);
+        } else if i >= 3 {
+            t = t.scale(s_scale);
+        }
+
+        let loc = QsTransform {
+            translation: t,
+            rotation: r,
+            scale: Vec3::ONE,
+        };
+        let parent = SOS_BONE_PARENTS[i];
+        local_world[i] = if parent >= 0 {
+            QsTransform::mul(local_world[parent as usize], loc)
+        } else {
+            loc
+        };
+
+        let bone_scale = match i {
+            0 => 1.0,
+            1 => scrot_scale,
+            _ => s_scale,
+        };
+        let w_pos = pelv_pos.add(pelv_rot.rotate_vec3(local_world[i].translation.scale(actor_scale)));
+        let w_rot = pelv_rot.mul(local_world[i].rotation).normalize();
+        out[i] = (w_pos, w_rot, bone_scale);
+    }
+
+    out
+}
+
 /// Synthesize XPMSSE / SOS / TNG genital bones (`GenitalsBase`, `GenitalsScrotum`, `Genitals01..06`)
-/// from `NPC Pelvis [Pelv]`, applying OStim `sosBend` (-10..+10) and uniform `schlong_scale`
-/// anchored flush at `GenitalsBase`.
+/// from `NPC Pelvis [Pelv]`, applying exact in-game SOS/TNG `sosBend` (`-10` flaccid, `-9..+9` bend)
+/// and `schlong_scale` anchored at `Genitals01`.
 fn synthesize_genital_bones(
     bones: &mut HashMap<String, Vec3>,
     bone_rots: &mut HashMap<String, Quat>,
@@ -232,61 +390,12 @@ fn synthesize_genital_bones(
         _ => return,
     };
 
-    let rot_y_180 = Quat::new(0.0, 1.0, 0.0, 0.0);
-    let total_rad = (sos_bend.clamp(-10, 10) as f32 * 8.0).to_radians();
-    let s_scale = if schlong_scale > 0.05 { schlong_scale } else { 1.0 };
-
-    let mut insert_bone = |name: &str, local_pos: Vec3, local_rot: Quat, b_scale: f32| {
-        bones.insert(
-            name.to_string(),
-            pelv_pos.add(pelv_rot.rotate_vec3(local_pos.scale(actor_scale))),
-        );
-        bone_rots.insert(name.to_string(), pelv_rot.mul(local_rot).normalize());
-        bone_scales.insert(name.to_string(), b_scale);
-    };
-
-    // Base collar anchored on pelvis; smoothly blends scale so pelvic seam stays flush
-    let base_pos = Vec3::new(0.0, 4.75, -4.43);
-    let base_rot = Quat::from_axis_angle(
-        Vec3::new(1.0, 0.0, 0.0),
-        (-40.0f32).to_radians() + total_rad * 0.12,
-    )
-    .mul(rot_y_180)
-    .normalize();
-    insert_bone("NPC GenitalsBase [GenBase]", base_pos, base_rot, 1.0 + (s_scale - 1.0) * 0.55);
-
-    // Scrotum scales slightly more conservatively than shaft
-    let scrot_scale = 1.0 + (s_scale - 1.0) * 0.65;
-    let scrot_pos = base_pos.add(Vec3::new(0.0, 0.22, -4.44).scale(scrot_scale));
-    let scrot_rot = Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), (-90.0f32).to_radians())
-        .mul(rot_y_180)
-        .normalize();
-    insert_bone("NPC GenitalsScrotum [GenScrot]", scrot_pos, scrot_rot, scrot_scale);
-
-    // 6-joint shaft chain with smooth pitch distribution
-    const GEN_NAMES: [&str; 6] = [
-        "NPC Genitals01 [Gen01]",
-        "NPC Genitals02 [Gen02]",
-        "NPC Genitals03 [Gen03]",
-        "NPC Genitals04 [Gen04]",
-        "NPC Genitals05 [Gen05]",
-        "NPC Genitals06 [Gen06]",
-    ];
-    const GEN_WEIGHTS: [f32; 6] = [0.46, 0.20, 0.14, 0.10, 0.06, 0.04];
-    const GEN_LENS: [f32; 5] = [1.71, 1.50, 1.47, 1.35, 1.04];
-
-    let mut cur_local = base_pos.add(Vec3::new(0.0, 1.43, -1.21).scale(s_scale));
-    let mut cum_rad = 0.0f32;
-    for k in 0..6 {
-        cum_rad += total_rad * GEN_WEIGHTS[k];
-        let q_local = Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), cum_rad)
-            .mul(rot_y_180)
-            .normalize();
-        insert_bone(GEN_NAMES[k], cur_local, q_local, s_scale);
-        if k < 5 {
-            let dir = Vec3::new(0.0, cum_rad.cos(), cum_rad.sin());
-            cur_local = cur_local.add(dir.scale(GEN_LENS[k] * s_scale));
-        }
+    let evaluated = eval_sos_genital_fk(pelv_pos, pelv_rot, actor_scale, sos_bend, schlong_scale);
+    for i in 0..8 {
+        let (pos, rot, b_scale) = evaluated[i];
+        bones.insert(SOS_BONE_NAMES[i].to_string(), pos);
+        bone_rots.insert(SOS_BONE_NAMES[i].to_string(), rot);
+        bone_scales.insert(SOS_BONE_NAMES[i].to_string(), b_scale);
     }
 }
 
@@ -335,5 +444,45 @@ mod tests {
         let mut s = [Sex::Male, Sex::Unknown];
         resolve_unknown_actor_sexes(&mut s, &[true, true], &[1.0, 1.0]);
         assert_eq!(s, [Sex::Male, Sex::Female]);
+    }
+
+    #[test]
+    fn sos_genital_fk_matches_in_game_tng_angles() {
+        let pitch_deg = |q: Quat| {
+            let dir = q.rotate_vec3(Vec3::new(0.0, 1.0, 0.0));
+            dir.z.atan2(dir.y).to_degrees()
+        };
+
+        // sosBend = 0: erect horizontal shaft from TngOffsetMale + TngErect
+        let b0 = eval_sos_genital_fk(Vec3::ZERO, Quat::IDENTITY, 1.0, 0, 1.0);
+        assert!((b0[0].0.z - (-3.398)).abs() < 0.02, "GenBase z={}", b0[0].0.z);
+        assert!((b0[2].0.y - 7.429).abs() < 0.02, "Gen01 y={}", b0[2].0.y);
+        assert!((b0[2].0.z - (-4.575)).abs() < 0.02, "Gen01 z={}", b0[2].0.z);
+        assert!((b0[7].0.y - 15.166).abs() < 0.03, "Gen06 y={}", b0[7].0.y);
+        assert!(pitch_deg(b0[7].1).abs() < 1.0, "Gen06 pitch={}", pitch_deg(b0[7].1));
+
+        // sosBend = +9: TngBendUp full (+43 deg at Gen01, +65.5 deg at Gen04..06, straight distal)
+        let bp9 = eval_sos_genital_fk(Vec3::ZERO, Quat::IDENTITY, 1.0, 9, 1.0);
+        assert!((pitch_deg(bp9[2].1) - 43.0).abs() < 1.0, "Gen01 +9 pitch={}", pitch_deg(bp9[2].1));
+        assert!((pitch_deg(bp9[7].1) - 65.5).abs() < 1.0, "Gen06 +9 pitch={}", pitch_deg(bp9[7].1));
+        assert!((pitch_deg(bp9[5].1) - pitch_deg(bp9[7].1)).abs() < 0.1, "Gen04..06 should be straight");
+
+        // sosBend = -9: TngBendDown full (-52.5 deg at Gen01, -62.9 deg at Gen06)
+        let bm9 = eval_sos_genital_fk(Vec3::ZERO, Quat::IDENTITY, 1.0, -9, 1.0);
+        assert!((pitch_deg(bm9[2].1) - (-52.5)).abs() < 1.0, "Gen01 -9 pitch={}", pitch_deg(bm9[2].1));
+        assert!((pitch_deg(bm9[7].1) - (-62.9)).abs() < 1.0, "Gen06 -9 pitch={}", pitch_deg(bm9[7].1));
+
+        // sosBend = -10: SOSFlaccid hangs downward (~-65 deg) and is shorter than erect
+        let flac = eval_sos_genital_fk(Vec3::ZERO, Quat::IDENTITY, 1.0, -10, 1.0);
+        assert!(pitch_deg(flac[7].1) < -60.0, "Flaccid pitch={}", pitch_deg(flac[7].1));
+        let erect_len = b0[7].0.sub(b0[2].0).len();
+        let flac_len = flac[7].0.sub(flac[2].0).len();
+        assert!(flac_len < erect_len * 0.75, "Flaccid should be shorter: {} vs {}", flac_len, erect_len);
+
+        // schlong_scale != 1.0 keeps GenBase and Gen01 anchored without shifting Gen01 downward
+        let scaled = eval_sos_genital_fk(Vec3::ZERO, Quat::IDENTITY, 1.0, 0, 1.5);
+        assert!(scaled[0].0.sub(b0[0].0).len() < 1e-4);
+        assert!(scaled[2].0.sub(b0[2].0).len() < 1e-4);
+        assert!((scaled[7].0.sub(scaled[2].0).len() - erect_len * 1.5).abs() < 0.05);
     }
 }
